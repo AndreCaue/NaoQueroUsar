@@ -41,9 +41,9 @@ const MISSING_KEY_COPY =
 const NO_CONTACT_COPY = "Contato não disponível para esta vaga.";
 
 const PRIMARY_BUTTON =
-  "inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-accent-strong px-4 text-sm font-semibold text-white transition-colors hover:bg-accent-strong-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft";
+  "hover:cursor-pointer inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-accent-strong px-4 text-sm font-semibold text-white transition-colors hover:bg-accent-strong-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft";
 const SECONDARY_BUTTON =
-  "inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-transparent px-4 text-sm font-semibold text-fg transition-colors hover:border-accent hover:text-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft";
+  "hover:cursor-pointer inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-transparent px-4 text-sm font-semibold text-fg transition-colors hover:border-accent hover:text-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft";
 const DISABLED_BUTTON = `${PRIMARY_BUTTON} cursor-not-allowed opacity-50`;
 const ERROR_PANEL =
   "rounded-lg border border-danger bg-[rgba(248,113,113,0.10)] p-3 text-sm leading-relaxed text-danger-soft [overflow-wrap:anywhere]";

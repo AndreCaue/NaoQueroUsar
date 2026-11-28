@@ -24,7 +24,11 @@ const DEBOUNCE_MS = 300;
  * `router.replace` (no `push`, no history pollution) and the RSC re-renders
  * the list. Debounced typing + immediate commit on Enter/clear/chip change.
  */
-export function BoardToolbar({ filters, total, availableCities }: BoardToolbarProps) {
+export function BoardToolbar({
+  filters,
+  total,
+  availableCities,
+}: BoardToolbarProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -181,7 +185,7 @@ export function BoardToolbar({ filters, total, availableCities }: BoardToolbarPr
       <div
         role="group"
         aria-label="Filtrar por cidade"
-        className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible"
+        className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible "
       >
         <button
           type="button"
@@ -189,8 +193,8 @@ export function BoardToolbar({ filters, total, availableCities }: BoardToolbarPr
           onClick={() => commit({ city: null })}
           className={
             filters.city === null
-              ? "min-h-11 shrink-0 rounded-full bg-accent-strong px-4 text-sm font-semibold text-white transition-colors hover:bg-accent-strong-hover"
-              : "min-h-11 shrink-0 rounded-full border border-line-strong px-4 text-sm text-fg transition-colors hover:border-accent hover:text-accent-soft hover:bg-accent/10"
+              ? "hover:cursor-pointer min-h-11 shrink-0 rounded-full bg-accent-strong px-4 text-sm font-semibold text-white transition-colors hover:bg-accent-strong-hover"
+              : "hover:cursor-pointer min-h-11 shrink-0 rounded-full border border-line-strong px-4 text-sm text-fg transition-colors hover:border-accent hover:text-accent-soft hover:bg-accent/10"
           }
         >
           Todas
@@ -205,8 +209,8 @@ export function BoardToolbar({ filters, total, availableCities }: BoardToolbarPr
               onClick={() => commit({ city: option.slug })}
               className={
                 active
-                  ? "min-h-11 shrink-0 rounded-full bg-accent-strong px-4 text-sm font-semibold text-white transition-colors hover:bg-accent-strong-hover"
-                  : "min-h-11 shrink-0 rounded-full border border-line-strong px-4 text-sm text-fg transition-colors hover:border-accent hover:text-accent-soft hover:bg-accent/10"
+                  ? "hover:cursor-pointer min-h-11 shrink-0 rounded-full bg-accent-strong px-4 text-sm font-semibold text-white transition-colors hover:bg-accent-strong-hover"
+                  : "hover:cursor-pointer min-h-11 shrink-0 rounded-full border border-line-strong px-4 text-sm text-fg transition-colors hover:border-accent hover:text-accent-soft hover:bg-accent/10"
               }
             >
               {option.label}
@@ -217,11 +221,7 @@ export function BoardToolbar({ filters, total, availableCities }: BoardToolbarPr
 
       <div className="mt-3 flex items-center justify-between gap-3">
         {total > 0 ? (
-          <p
-            aria-live="polite"
-            role="status"
-            className="text-sm text-fg-muted"
-          >
+          <p aria-live="polite" role="status" className="text-sm text-fg-muted">
             {formatJobCount(total)}
           </p>
         ) : (

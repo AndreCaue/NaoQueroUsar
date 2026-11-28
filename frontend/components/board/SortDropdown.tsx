@@ -186,7 +186,7 @@ export function SortDropdown({ value, onChange }: SortDropdownProps) {
         className={[
           "h-11 w-40 rounded-lg border bg-canvas px-3 text-left text-sm transition-colors",
           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft",
-          "hover:border-accent hover:text-accent-soft",
+          "hover:border-accent hover:text-accent-soft hover:cursor-pointer",
           open
             ? "border-accent text-accent-soft"
             : "border-line-strong text-fg",
@@ -224,7 +224,7 @@ export function SortDropdown({ value, onChange }: SortDropdownProps) {
                   onKeyDown={(event) => handleOptionKeyDown(event, index)}
                   className={[
                     "flex min-h-11 w-full items-center px-3 text-left text-sm transition-colors",
-                    "hover:bg-accent/10 hover:text-accent-soft",
+                    "hover:bg-accent/10 hover:text-accent-soft hover:cursor-pointer",
                     active ? "bg-accent/10 text-accent-soft" : "text-fg",
                     selected ? "font-semibold text-accent-soft" : "",
                   ].join(" ")}

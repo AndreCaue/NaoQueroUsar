@@ -21,7 +21,8 @@ export function AdminChrome({ children }: { children: React.ReactNode }) {
               </span>
             </Link>
             <span className="hidden text-sm font-normal text-fg-muted md:inline">
-              Procurar um emprego, não deve dar trabalho
+              {/* Procurar um emprego, não deve dar trabalho */}A Oportunidade é
+              Nossa!
             </span>
           </div>
         </header>
@@ -45,7 +46,8 @@ export function AdminChrome({ children }: { children: React.ReactNode }) {
               </span>
             </Link>
             <span className="hidden text-sm font-normal text-fg-muted md:inline">
-              Procurar um emprego, não deve dar trabalho
+              {/* Procurar um emprego, não deve dar trabalho */}A Oportunidade é
+              Nossa!
             </span>
           </div>
 

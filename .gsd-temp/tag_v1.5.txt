@@ -1,0 +1,11 @@
+﻿v1.5 Integração Instagram na Revisão
+
+Delivered: Publicação Instagram por vaga na revisão, desacoplada do Facebook, com prontidão Meta/IG, mídia pública HTTPS, pipeline Graph 2 passos seguro e hardening operacional.
+
+Key accomplishments:
+- Prontidão Meta/IG aditiva (ig-user-id, status/verify pt-BR, UX Integrações) e base de mídia pública HTTPS com card fallback 1080x1350 (META-01..03, IMAG-01..03)
+- Revisão Instagram por vaga com toggle independente, legenda Template C editável, N/2200, aviso >30 hashtags, CTA link na bio e preview exato (REVW-01..04)
+- Pipeline assíncrono FB/IG isolado: Graph 2 passos, reconciliação de ambiguidade sem retry cego, rate/content limit acionável sem retry storm, auditoria segura (PUBL-01..05)
+- Hardening HARD-01 + regressão Facebook green, runbook operacional e reconciliação de auditoria v1.5 com evidência objetiva (HARD-01..02, Phase 33)
+
+See .planning/MILESTONES.md for full details.

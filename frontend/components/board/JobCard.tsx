@@ -59,8 +59,7 @@ export function JobCard({ job, onOpen }: JobCardProps) {
         </span>
         {salary ? (
           <span>
-            Salário:{" "}
-            <span className="font-semibold text-fg">{salary}</span>
+            Salário: <span className="font-semibold text-fg">{salary}</span>
           </span>
         ) : null}
       </div>
@@ -98,7 +97,7 @@ export function JobCard({ job, onOpen }: JobCardProps) {
           type="button"
           onClick={(event) => onOpen(job, event.currentTarget)}
           aria-label={`Ver a vaga: ${job.title}`}
-          className="inline-flex h-11 w-full items-center justify-center rounded-lg border border-line-strong text-sm font-semibold text-fg transition-colors hover:border-accent hover:text-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft"
+          className="hover:cursor-pointer inline-flex h-11 w-full items-center justify-center rounded-lg border border-line-strong text-sm font-semibold text-fg transition-colors hover:border-accent hover:text-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft"
         >
           Ver a vaga
         </button>

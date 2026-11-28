@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
+import Logo from "../../assets/logo2.png";
 
 import { getDonationUrl } from "@/lib/publicEnv";
 
 import "./public.css";
+import Image from "next/image";
 
 export const metadata: Metadata = {
   title: "EmpregaNoix — Vagas sem cadastro",
@@ -47,13 +49,15 @@ export default function PublicLayout({
         <div className="mx-auto flex h-16 w-full max-w-[1120px] items-center justify-between gap-4 px-4 md:px-6">
           <div className="flex items-center gap-4">
             <Link href="/" className="text-xl font-semibold text-fg">
-              EmpregaNoix
-              <span aria-hidden="true" className="text-accent-soft">
+              <Image alt="LogoMark" src={Logo} className="w-full h-15" />
+              {/* <span aria-hidden="true" className="text-accent-soft">
                 .
-              </span>
+              </span> */}
             </Link>
-            <span className="hidden text-sm font-normal text-fg-muted md:inline">
-              Procurar um emprego, não deve dar trabalho
+            <span className="hidden text-sm font-normal text-fg-muted md:flex">
+              {/* Procurar um emprego, não deve dar trabalho */}A Oportunidade é
+              &nbsp;
+              <p className="-ml-1 font-bold text-purple-700">Nossa!</p>
             </span>
           </div>
 
@@ -80,8 +84,13 @@ export default function PublicLayout({
 
       <footer className="border-t border-line">
         <div className="mx-auto flex w-full max-w-[1120px] flex-wrap items-center justify-between gap-2 px-4 py-6 text-sm text-fg-muted md:px-6">
-          <span>© 2026 EmpregaNoix</span>
-          <span>Procurar um emprego, não deve dar trabalho</span>
+          <span className="flex">
+            © 2026 Emprega<p className="font-bold text-purple-700">Noix</p>
+          </span>
+          <span className="flex">
+            A Oportunidade é &nbsp;
+            <p className="font-bold text-purple-700 -ml-1">Nossa!</p>
+          </span>
           <div className="flex gap-2">
             <Link
               href="/privacidade"
