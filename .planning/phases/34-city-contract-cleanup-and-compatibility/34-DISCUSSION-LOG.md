@@ -5,168 +5,116 @@
 
 **Date:** 2026-11-29
 **Phase:** 34-city-contract-cleanup-and-compatibility
-**Areas discussed:** Cleanup e evidência, Remoto e semântica, Normalização e aliases, Filtro e compatibilidade
+**Areas discussed:** Fechamento de gaps/verificação, Evidência operacional CITY-02, Guardrails do contrato de cidades
+**Mode:** Update de contexto em fase já executada (usuário selecionou "Update it")
 
 ---
 
-## Cleanup e evidência
+## Fechamento de gaps/verificação
 
 | Option | Description | Selected |
 |--------|-------------|----------|
-| Migração Alembic | Data migration em `backend/alembic/versions` com `op.execute` determinístico. Roda no deploy, versionada em git; pesquisa v1.6 recomenda. | ✓ |
-| Script operacional | Script Python/SQL separado executado manualmente. Mais controle manual, mas passo operacional fora do deploy. | |
+| Registrar como resolvido no código (Recomendado) | Atualizar CONTEXT/decisões indicando que o gap do ChatComposer foi corrigido no working tree; manter VERIFICATION.md como artefato histórico. | ✓ |
+| Atualizar VERIFICATION também | Além do contexto, reabrir/atualizar 34-VERIFICATION.md para refletir o fechamento do gap de UI. | |
+| Você decide | Deixo o Claude registrar da forma mais consistente com os artefatos GSD. | |
 
-**User's choice:** Migração Alembic (Recomendado)
-**Notes:** Caminho determinístico e versionado.
-
-| Option | Description | Selected |
-|--------|-------------|----------|
-| Artefato em .planning + saída da migration | Salvar contagens por cidade/status/impacto social em `.planning/phases/34-.../34-CLEANUP-EVIDENCE.md` e também imprimir/logar no upgrade da migration. | ✓ |
-| Só saída da migration/log | Registrar apenas no output da migration/console. | |
-| Você decide | OpenCode escolhe o formato mais rastreável. | |
-
-**User's choice:** Artefato em .planning + saída da migration (Recomendado)
-**Notes:** Evidência auditável precisa ser fácil de encontrar no repo.
+**User's choice:** Registrar como resolvido no código (Recomendado)
+**Notes:** Inspeção atual mostrou `frontend/components/board/chat/ChatComposer.tsx` já alinhado à whitelist de 4 cidades, enquanto `34-VERIFICATION.md` registrava gap histórico.
 
 | Option | Description | Selected |
 |--------|-------------|----------|
-| Aceitar cascata e documentar | Deletar jobs e aceitar cascata em `social_posts`/`social_media_assets`/logs; inventariar impacto antes e registrar na evidência. | ✓ |
-| Exportar antes de deletar | Exportar rows afetadas (jobs + social_posts relacionados) antes do delete. | |
+| Handoff operacional explícito (Recomendado) | Aceitar como pendência operacional: migration/testes determinísticos prontos, execução real + evidência preenchida exigidas no ambiente alvo antes de declarar cleanup operacional fechado. | ✓ |
+| Bloquear fechamento da fase | Considerar Phase 34 só totalmente fechada após rodar migration no ambiente alvo e preencher 34-CLEANUP-EVIDENCE.md com números reais. | |
+| Você decide | Escolher o tratamento mais alinhado ao estado atual do milestone. | |
 
-**User's choice:** Aceitar cascata e documentar (Recomendado)
-**Notes:** Alinhado ao caminho mais simples e seguro; impacto deve ser inventariado/documentado.
+**User's choice:** Handoff operacional explícito (Recomendado)
+**Notes:** `34-CLEANUP-EVIDENCE.md` permanece com contagens/timestamp/ambiente PENDENTE.
 
 | Option | Description | Selected |
 |--------|-------------|----------|
-| Todos os status | Remover `published/pending/needs_review/invalid` fora das 4 cidades. | ✓ |
-| Apenas publicados/ativos | Remover só jobs publicados/visíveis. | |
+| Registrar estado real + decisões remanescentes (Recomendado) | Preservar decisões originais e adicionar seção clara de status/gaps/handoffs atuais, sem reescrever histórico como se fosse pré-planejamento. | ✓ |
+| Reescrever como contexto atual | Substituir partes antigas para refletir apenas o estado atual, podendo perder nuance histórica. | |
+| Você decide | Aplicar o formato mais útil para downstream agents. | |
 
-**User's choice:** Todos os status (Recomendado)
-**Notes:** Contrato de cidade consistente em toda a base.
+**User's choice:** Registrar estado real + decisões remanescentes (Recomendado)
+**Notes:** Atualização de contexto deve preservar D-01..D-16 e histórico.
 
 ---
 
-## Remoto e semântica
+## Evidência operacional CITY-02
 
 | Option | Description | Selected |
 |--------|-------------|----------|
-| needs_review com motivo específico | Marcar como `needs_review` com motivo pt-BR claro indicando Remoto fora da whitelist regional; sem coerção. | ✓ |
-| needs_review genérico fora da whitelist | Usar o mesmo motivo de qualquer cidade fora do conjunto permitido. | |
+| CONTEXT.md + nota em STATE/ROADMAP (Recomendado) | Registrar decisão e critério no 34-CONTEXT.md; manter referência curta em STATE.md/blockers ou deferred para visibilidade operacional. | ✓ |
+| Só no 34-CONTEXT.md | Mantém a decisão local à fase, sem adicionar sinalização em STATE/ROADMAP. | |
+| Você decide | Usar o local mais consistente com o fluxo GSD atual. | |
 
-**User's choice:** needs_review com motivo específico (Recomendado)
-**Notes:** Remoto era válido antes; motivo específico reduz confusão.
-
-| Option | Description | Selected |
-|--------|-------------|----------|
-| Ignorar cidade + aproximar em q | Não aplicar filtro de cidade; tratar `remoto` como aproximação textual em `q` quando útil, com status/limitação claros. | ✓ |
-| Ignorar totalmente | Marcar cidade/modalidade remota como ignorada sem aproximação textual. | |
-
-**User's choice:** Ignorar cidade + aproximar em q (Recomendado)
-**Notes:** Preserva sinal útil sem aplicar cidade inexistente na whitelist.
+**User's choice:** CONTEXT.md + nota em STATE/ROADMAP (Recomendado)
+**Notes:** Evitar que o handoff operacional se perca.
 
 | Option | Description | Selected |
 |--------|-------------|----------|
-| Sim, mencionar 4 cidades suportadas | Atualizar guidance e mensagens para listar apenas as 4 cidades novas; explicitar que remoto não está na cobertura regional. | ✓ |
-| Apenas listar as 4 cidades | Trocar whitelist nas mensagens sem chamar atenção especial para Remoto. | |
+| Não bloqueia milestone; handoff explícito (Recomendado) | Milestone pode fechar se o handoff estiver documentado e aceito, mas a evidência real deve ser preenchida antes de considerar cleanup operacional concluído. | ✓ |
+| Bloqueia milestone v1.6 | Não fechar v1.6 enquanto 34-CLEANUP-EVIDENCE.md não tiver contagens/timestamp/ambiente reais. | |
+| Você decide | Escolher com base no risco operacional atual. | |
 
-**User's choice:** Sim, mencionar 4 cidades suportadas (Recomendado)
-**Notes:** Evitar confusão de usuários acostumados com Remoto.
+**User's choice:** Não bloqueia milestone; handoff explícito (Recomendado)
+**Notes:** Separar fechamento de milestone do fechamento operacional do cleanup.
 
 | Option | Description | Selected |
 |--------|-------------|----------|
-| Sim, remover como fora da whitelist | `Remoto` entra no cleanup CITY-02; inventariar contagem separadamente na evidência. | ✓ |
-| Preservar/decidir caso a caso | Tratamento especial para Remoto. | |
+| Logs PRE/POST + evidência preenchida (Recomendado) | Preencher 34-CLEANUP-EVIDENCE.md com ambiente, timestamp UTC, operador, contagens pré/pós por city/status, Remoto, impacto social e remaining_outside_whitelist=0. | ✓ |
+| Só remaining_outside_whitelist=0 | Registro mínimo; menos auditável, mas mais simples. | |
+| Você decide | Definir evidência mínima coerente com D-02. | |
 
-**User's choice:** Sim, remover como fora da whitelist (Recomendado)
-**Notes:** Consistente com whitelist restrita às 4 cidades.
+**User's choice:** Logs PRE/POST + evidência preenchida (Recomendado)
+**Notes:** Evidência mínima deve manter auditabilidade D-02/D-03/D-04.
 
 ---
 
-## Normalização e aliases
+## Guardrails do contrato de cidades
 
 | Option | Description | Selected |
 |--------|-------------|----------|
-| Variantes óbvias e seguras | Sem acento, caixa, apóstrofo ASCII/Unicode, `d Oeste/doeste/d'oeste`, espaços extras; sem abreviações ambíguas por padrão. | ✓ |
-| Apenas canônico + slug/label exatos | Muito estrito; aumenta needs_review. | |
-| Amplo com abreviações comuns | Inclui abreviações como SBO; mais risco de ambiguidade. | |
+| Teste de paridade + guard de UI copy (Recomendado) | Manter/expandir testes de paridade (backend/frontend/extractor/intent) e adicionar guard que falha se exemplos/sugestões públicas usarem cidade fora da whitelist ou Remoto como suportada. | ✓ |
+| Só testes de paridade backend/frontend | Cobrir contrato canônico, mas sem guard específico para copy/exemplos de UI. | |
+| Você decide | Escolher o nível de proteção mais pragmático. | |
 
-**User's choice:** Variantes óbvias e seguras (Recomendado)
-**Notes:** Equilíbrio entre robustez em texto informal e segurança.
-
-| Option | Description | Selected |
-|--------|-------------|----------|
-| Lista explícita segura | Canônico, sem acento, sem apóstrofo, `d'oeste/doeste/d oeste`, `Santa Barbara d Oeste`, `Sta Barbara d'Oeste`, slug. `SBO` só se confirmado; por padrão evitar. | ✓ |
-| Incluir 'SBO' e 'Sta. Barbara' | Aceita abreviações comuns locais. | |
-| Você decide | OpenCode define a tabela segura com testes. | |
-
-**User's choice:** Lista explícita segura (Recomendado)
-**Notes:** Não incluir `SBO` por padrão.
+**User's choice:** Teste de paridade + guard de UI copy (Recomendado)
+**Notes:** Motivado pelo gap histórico do ChatComposer.
 
 | Option | Description | Selected |
 |--------|-------------|----------|
-| Fonte canônica + adapters testados | `cities.py` autoridade; extractor/frontend/intent alinhados por adapters/tabelas com testes de paridade. | ✓ |
-| Duplicar tabelas em cada camada | Simples no curto prazo, alto risco de drift. | |
+| Backend autoridade + adapters testados (Recomendado) | Manter D-11: backend/app/services/cities.py como autoridade; frontend/extractor/intent seguem por adapters/tabelas com testes de paridade. Pequena duplicação só com teste guardando. | ✓ |
+| Arquivo compartilhado único gerado | Gerar artefato compartilhado (JSON/TS/Py) a partir de uma única fonte. Mais robusto, mas maior mudança de tooling. | |
+| Você decide | Manter a abordagem mais consistente com o código atual. | |
 
-**User's choice:** Fonte canônica + adapters testados (Recomendado)
-**Notes:** Reduz regressão em contrato cross-stack.
-
-| Option | Description | Selected |
-|--------|-------------|----------|
-| Nunca mapear; needs_review/erro claro | Preserva CITY-03: sem coerção silenciosa. | ✓ |
-| Tentar melhor correspondência | Fuzzy matching/sugestão automática; arriscado. | |
-
-**User's choice:** Nunca mapear; needs_review/erro claro (Recomendado)
-**Notes:** Ambiguidade não deve virar mapeamento errado.
-
----
-
-## Filtro e compatibilidade
+**User's choice:** Backend autoridade + adapters testados (Recomendado)
+**Notes:** Reafirma D-11.
 
 | Option | Description | Selected |
 |--------|-------------|----------|
-| Sempre as 4 cidades | Mostrar as 4 cidades da whitelist sempre, em ordem fixa. | ✓ |
-| Apenas cidades com vagas ativas | Comportamento dinâmico atual. | |
+| Checklist completo cross-stack (Recomendado) | Atualizar cities backend, schemas/validation, extractor, intent/mapper, public/admin API copy, frontend cities/filters/chat, fixtures/testes e evidência/migração quando houver cleanup. | ✓ |
+| Checklist mínimo (backend+frontend) | Cobre pontos principais, mas pode deixar intent/extractor/copy sem atualização. | |
+| Você decide | Definir checklist proporcional ao risco. | |
 
-**User's choice:** Sempre as 4 cidades (Recomendado)
-**Notes:** Whitelist pequena; UI previsível.
-
-| Option | Description | Selected |
-|--------|-------------|----------|
-| Ignorar filtro e manter página 200 | Tratar como cidade desconhecida: não aplicar filtro, sem 400. | ✓ |
-| Redirecionar para / sem o param city | Limpa a URL explicitamente. | |
-
-**User's choice:** Ignorar filtro e manter página 200 (Recomendado)
-**Notes:** Compatibilidade segura com links antigos.
-
-| Option | Description | Selected |
-|--------|-------------|----------|
-| Ordem alfabética pt-BR | `Americana, Nova Odessa, Santa Bárbara d'Oeste, Sumaré`. | ✓ |
-| Ordem geográfica/negócio definida | Ordem manual específica. | |
-| Você decide | OpenCode escolhe ordem clara e consistente. | |
-
-**User's choice:** Ordem alfabética pt-BR (Recomendado)
-**Notes:** Ordem fixa e consistente em todos os surfaces.
-
-| Option | Description | Selected |
-|--------|-------------|----------|
-| Sim, mesmo contrato e fonte | Admin usa a mesma whitelist/canonicalização/ordem. | ✓ |
-| Admin pode ver cidades legadas | Permitir filtros legados para inspeção. | |
-
-**User's choice:** Sim, mesmo contrato e fonte (Recomendado)
-**Notes:** Evita drift público/admin; atende CITY-01.
+**User's choice:** Checklist completo cross-stack (Recomendado)
+**Notes:** Contrato de cidade tem múltiplos pontos de drift na stack.
 
 ---
 
 ## OpenCode's Discretion
 
-- Redação exata das mensagens pt-BR, desde que claras e sem coerção silenciosa.
-- Estrutura interna da evidência na migration, desde que auditável (pré/pós por cidade/status/impacto social).
-- Organização de testes de paridade e fixtures.
-- Forma do adapter entre `cities.py` e `extractor.py`, desde que haja teste guardando o contrato.
+- Redação exata das mensagens pt-BR (claras, acionáveis, sem coerção).
+- Formato interno do inventário na migration, desde que gere evidência pré/pós auditável.
+- Forma de estruturar testes de paridade e organização de fixtures.
+- Detalhes de implementação do adapter entre `cities.py` e `extractor.py`.
+- Forma exata da nota curta de visibilidade operacional em STATE/roadmap/blockers.
 
 ## Deferred Ideas
 
-- Whitelist configurável por admin / remapeamento assistido (ADM2-01, CITY2-01, v2).
-- Salário "A combinar" (Phase 35).
-- Auto-prefill drafts sociais (Phase 36).
-- Botão Voltar para Painel admin (Phase 37).
+- Execução operacional real da CITY-02 no ambiente alvo (handoff explícito; não bloqueia v1.6, mas requer evidência real antes de declarar cleanup operacional fechado).
+- ADM2-01 / CITY2-01: whitelist configurável por admin e remapeamento/migração assistida (v2).
+- Salary normalization (`"A combinar"`) — Phase 35.
+- Social draft auto-prefill/readiness UX — Phase 36.
+- Admin back-to-panel navigation polish — Phase 37.
