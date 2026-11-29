@@ -59,21 +59,21 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| NAV-01 | Pending | Pending |
-| CITY-01 | Pending | Pending |
-| CITY-02 | Pending | Pending |
-| CITY-03 | Pending | Pending |
-| SALR-01 | Pending | Pending |
-| SALR-02 | Pending | Pending |
-| SOCL-01 | Pending | Pending |
-| SOCL-02 | Pending | Pending |
-| SOCL-03 | Pending | Pending |
+| NAV-01 | Phase 37 | Pending |
+| CITY-01 | Phase 34 | Pending |
+| CITY-02 | Phase 34 | Pending |
+| CITY-03 | Phase 34 | Pending |
+| SALR-01 | Phase 35 | Pending |
+| SALR-02 | Phase 35 | Pending |
+| SOCL-01 | Phase 36 | Pending |
+| SOCL-02 | Phase 36 | Pending |
+| SOCL-03 | Phase 36 | Pending |
 
 **Coverage:**
 - v1.6 requirements: 9 total
-- Mapped to phases: 0
-- Unmapped: 9 ✗
+- Mapped to phases: 9
+- Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-11-29*
-*Last updated: 2026-11-29 after initial v1.6 definition*
+*Last updated: 2026-11-29 after v1.6 roadmap creation*

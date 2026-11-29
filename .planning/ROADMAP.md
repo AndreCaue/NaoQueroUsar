@@ -7,6 +7,7 @@
 - ✅ **v1.3 Chatbot Inteligente de Busca de Vagas** — Phases 19–25 (shipped 2026-11-22, audit `tech_debt` accepted) — [Archive](./milestones/v1.3-ROADMAP.md)
 - ✅ **v1.4 Polimento UX e Admin** — Phases 26–28 (shipped 2026-11-23, audit `tech_debt` accepted) — [Archive](./milestones/v1.4-ROADMAP.md)
 - ✅ **v1.5 Integração Instagram na Revisão** — Phases 29–33 (shipped 2026-11-27, audit `tech_debt` accepted) — [Archive](./milestones/v1.5-ROADMAP.md)
+- 🚧 **v1.6 Ajustes Admin, Cidades e Social** — Phases 34–37 (in progress)
 
 ## Phases
 
@@ -43,6 +44,79 @@
 
 </details>
 
+### 🚧 v1.6 Ajustes Admin, Cidades e Social (In Progress)
+
+**Milestone Goal:** Polir o fluxo administrativo e padronizar regras operacionais de cidades, salário e rascunhos sociais na extração/revisão.
+
+- [ ] **Phase 34: City Contract, Cleanup, and Compatibility** - Enforce the 4-city whitelist across stack and safely remove out-of-whitelist jobs
+- [ ] **Phase 35: Salary Default Normalization** - Normalize missing salary to "A combinar" on new extraction and touched admin flows
+- [ ] **Phase 36: Social Draft Auto-Prefill and Readiness UX** - Auto-fill FB/IG drafts best-effort with readiness-aware, non-destructive behavior
+- [ ] **Phase 37: Admin Navigation Polish and Regression Sweep** - Add predictable back-to-admin navigation and confirm v1.6 regressions
+
+## Phase Details
+
+### Phase 34: City Contract, Cleanup, and Compatibility
+**Goal**: The platform enforces the new 4-city regional whitelist consistently and existing out-of-whitelist jobs are removed safely
+**Depends on**: Phase 33
+**Requirements**: CITY-01, CITY-02, CITY-03
+**Success Criteria** (what must be TRUE):
+  1. Admin extraction/review and public/chat flows only accept or present `Santa Bárbara d'Oeste`, `Americana`, `Sumaré`, `Nova Odessa` as valid cities.
+  2. A city outside the whitelist is rejected with clear pt-BR validation/review feedback and is never silently coerced into a whitelisted city.
+  3. Jobs previously stored outside the new whitelist are absent from the database after a deterministic cleanup, with auditable pre/post counts and FK/cascade-safe execution.
+  4. Automated tests and fixtures covering city normalization, filters, intent/chat, and extraction reflect only the 4-city whitelist.
+**Plans**: TBD
+**UI hint**: yes
+**Research flags / Open questions**:
+- Audit all `jobs` FK dependents before deletion (known: `social_posts.job_id` cascades); include dependent cleanup/order in Alembic migration if needed.
+- Capture pre-count/export evidence by city/status and social impact before destructive delete; keep operation deterministic and auditable.
+- Maintain a city-contract checklist across `backend/app/services/cities.py`, extractor, schemas, frontend `cities.ts`, filters, intent/public copy, and fixtures; do not silently coerce old cities.
+
+### Phase 35: Salary Default Normalization
+**Goal**: New or touched job records never persist missing salary; they normalize to "A combinar" without mutating untouched legacy records
+**Depends on**: Phase 34
+**Requirements**: SALR-01, SALR-02
+**Success Criteria** (what must be TRUE):
+  1. When extraction produces a job with salary missing, null, empty, or whitespace-only, the saved/reviewed job shows salary as "A combinar".
+  2. When an admin edits, saves, or reviews a job and provides salary as missing, blank, or whitespace-only, the persisted value becomes "A combinar".
+  3. Explicit non-empty salary values provided by extraction or admin are preserved exactly after save/review.
+  4. Existing jobs not touched by extraction, edit, save, or review keep their current salary values with no backfill migration.
+**Plans**: TBD
+**Research flags / Open questions**:
+- Define `exclude_unset` / partial-update semantics explicitly: omitted salary field must not mutate; blank/null/whitespace provided must normalize to `"A combinar"`.
+- Keep normalization at write boundaries only (new extraction, edit/save/review); no DB backfill of untouched jobs.
+
+### Phase 36: Social Draft Auto-Prefill and Readiness UX
+**Goal**: Admin gets useful FB/IG drafts automatically at the right job-creation/review moments, with platform readiness clearly enforced and no unsafe publish/overwrite behavior
+**Depends on**: Phase 35
+**Requirements**: SOCL-01, SOCL-02, SOCL-03
+**Success Criteria** (what must be TRUE):
+  1. After the defined job extraction/review-create trigger completes, Facebook and Instagram drafts exist or are idempotently ensured without blocking the main admin operation.
+  2. When a platform is not ready, its draft remains visible but publish/action controls are disabled with a clear pt-BR readiness tag or indicator; Facebook and Instagram states behave independently.
+  3. Auto-fill never auto-publishes, never dispatches publish jobs, and never overwrites an admin-edited, frozen, or published social draft without explicit admin action.
+  4. Failures in one platform's draft prefill do not prevent the other platform draft or the primary job flow from completing.
+**Plans**: TBD
+**UI hint**: yes
+**Research flags / Open questions**:
+- Resolve exact "criar vaga revisada" trigger touchpoints before planning (extraction-created pending/needs_review jobs vs admin review save/edit/approve transitions); implement behind an idempotent shared helper.
+- Decide FB auto-fill generation mode: deterministic template preferred by research to avoid latency/cost/timeouts; LLM only with strict budget if explicitly chosen.
+- Confirm FB not-ready contract interaction with `publish_enabled`/approve/register flow (draft may exist while publish/action disabled).
+- Use stored readiness (`SocialAccount`/IG readiness fields), not live Meta Graph probes during extraction/create; keep FB/IG provider isolation.
+
+### Phase 37: Admin Navigation Polish and Regression Sweep
+**Goal**: Admins can return to the admin panel predictably from key admin screens, and v1.6 behaviors are regression-checked
+**Depends on**: Phase 36
+**Requirements**: NAV-01
+**Success Criteria** (what must be TRUE):
+  1. `/admin/paste`, `/admin/review`, `/admin/social-posts`, and `/admin/integracoes` each show a clearly labeled "Voltar para Painel admin" control that navigates to `/admin`.
+  2. The back control is keyboard accessible with visible focus and does not use `router.back()` or history-dependent behavior.
+  3. The back control works consistently on mobile and desktop layouts without obscuring existing page actions.
+  4. Targeted regression checks confirm v1.6 city, salary, social draft, and navigation behaviors remain intact across affected admin and public flows.
+**Plans**: TBD
+**UI hint**: yes
+**Research flags / Open questions**:
+- Keep navigation as explicit `next/link`/anchor to `/admin` (no router history dependency).
+- Include regression sweep for old-city strings/slugs, salary write boundaries, and social draft idempotency/no-overwrite/no-auto-publish invariants.
+
 ## Progress
 
 | Phase | Milestone | Plans Complete | Status | Completed |
@@ -62,3 +136,7 @@
 | 31. Independent Publish Pipeline | v1.5 | 2/2 | Complete | 2026-11-25 |
 | 32. Hardening, Regression & Operations | v1.5 | 2/2 | Complete | 2026-11-26 |
 | 33. v1.5 Verification & Traceability Reconciliation | v1.5 | 1/1 | Complete | 2026-11-27 |
+| 34. City Contract, Cleanup, and Compatibility | v1.6 | 0/TBD | Not started | - |
+| 35. Salary Default Normalization | v1.6 | 0/TBD | Not started | - |
+| 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 0/TBD | Not started | - |
+| 37. Admin Navigation Polish and Regression Sweep | v1.6 | 0/TBD | Not started | - |

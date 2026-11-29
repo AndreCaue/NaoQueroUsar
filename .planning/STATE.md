@@ -2,12 +2,12 @@
 gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
-status: Defining requirements
-stopped_at: Milestone v1.6 started
+status: Roadmap ready
+stopped_at: Roadmap created
 last_updated: "2026-11-29T00:00:00.000Z"
-last_activity: 2026-11-29 — Milestone v1.6 started
+last_activity: 2026-11-29 — v1.6 roadmap created
 progress:
-  total_phases: 0
+  total_phases: 4
   completed_phases: 0
   total_plans: 0
   completed_plans: 0
@@ -21,14 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-29)
 
 **Core value:** Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos — sem cadastro, sem login, sem fricção.
-**Current focus:** v1.6 Ajustes Admin, Cidades e Social
+**Current focus:** v1.6 Ajustes Admin, Cidades e Social — Phase 34: City Contract, Cleanup, and Compatibility
 
 ## Current Position
 
-Phase: Not started (defining requirements)
+Phase: 34 of 37 (City Contract, Cleanup, and Compatibility) — Not started
 Plan: —
-Status: Defining requirements
-Last activity: 2026-11-29 — Milestone v1.6 started
+Status: Roadmap ready
+Last activity: 2026-11-29 — v1.6 roadmap created
+
+Progress: [░░░░░░░░░░] 0%
 
 ## Performance Metrics
 
@@ -55,10 +57,15 @@ Last activity: 2026-11-29 — Milestone v1.6 started
 | 26 | 2/2 | Complete |
 | 27 | 1/1 | Complete |
 | 28 | 3/3 | Complete |
-| Phase 29 P01 | 8min | 3 tasks | 15 files |
-| Phase 29 P02 | 25min | 3 tasks | 12 files |
-| Phase 29 P03 | 5min | 2 tasks | 5 files |
+| 29 | 3/3 | Complete |
+| 30 | 3/3 | Complete |
+| 31 | 2/2 | Complete |
+| 32 | 2/2 | Complete |
 | 33 | 1/1 | Complete |
+| 34 | 0/TBD | Not started |
+| 35 | 0/TBD | Not started |
+| 36 | 0/TBD | Not started |
+| 37 | 0/TBD | Not started |
 
 ## Accumulated Context
 
@@ -79,6 +86,14 @@ Recent decisions affecting current work:
 - [Phase 29]: IG media hash uses only card-relevant job fields; contact-only edits do not invalidate version hash
 - [Phase 29]: Integrations UI shows additive IG readiness with actionable pt-BR states; META-03 live Meta verification is explicit handoff (D-15)
 - [Phase 33]: Audit reconciliation closed by objective evidence only: 30-VERIFICATION passed 4/4 (REVW-01, 30-03 commit 9f58c15, history preserved), 32-VERIFICATION passed with 9/9 automated + 32-HUMAN-UAT 4/4, 31-VALIDATION normalized (phase-level evidence, no Nyquist fabrication), REQUIREMENTS 17/17 coherent.
+- [v1.6 Roadmap]: 4 phases (34-37), coarse granularity, continuing from Phase 33. All 9 v1.6 requirements mapped (NAV/CITY/SALR/SOCL). Dependency chain: city contract/cleanup -> salary normalization -> social draft auto-prefill/readiness UX -> admin nav polish/regression sweep.
+
+### Roadmap Flags (v1.6)
+
+- **Phase 34 (CITY):** Audit all `jobs` FK dependents before destructive cleanup; capture pre-count/export evidence by city/status/social impact; keep Alembic data migration deterministic and FK/cascade-safe. Maintain city-contract checklist across backend/frontend/extraction/intent/tests; no silent coercion.
+- **Phase 35 (SALR):** Normalize only on scoped write boundaries (new extraction, edit/save/review). Define `exclude_unset` semantics: omitted salary does not mutate; blank/null/whitespace provided normalizes to `"A combinar"`. No backfill of untouched jobs.
+- **Phase 36 (SOCL):** Resolve exact "criar vaga revisada" trigger touchpoints before planning. Prefer deterministic template auto-fill for FB/IG to avoid latency/cost; if LLM used, strict budget/timeout. Confirm FB not-ready draft contract interaction with `publish_enabled`/approve/register flow. Use stored readiness, not live Meta probes during extraction/create. Never auto-publish, never dispatch, never overwrite edited/frozen/published drafts; provider-isolated best-effort.
+- **Phase 37 (NAV):** Use explicit `/admin` link (no `router.back()`); include regression sweep for city/salary/social/nav invariants.
 
 ### Pending Todos
 
@@ -86,11 +101,12 @@ None.
 
 ### Blockers/Concerns
 
-- **v1.5 open decisions:** Image origin, card format/storage/serving, image generation strategy, and token renewal/alert strategy must be resolved during discuss/plan phases.
+- **v1.6 open decisions:** Exact "criar vaga revisada" trigger touchpoints; FB auto-fill generation mode (template preferred vs LLM with strict budget); FB not-ready contract interaction with `publish_enabled`/approve flow; city cleanup FK audit and pre-count/export evidence; salary `exclude_unset`/partial update semantics.
+- **v1.5 open decisions (carry-over, out of v1.6 scope unless pulled in):** Image origin, card format/storage/serving, image generation strategy, and token renewal/alert strategy.
 - **Meta platform verification:** Permissions/scopes/App Review/roles/tasks/Page↔IG linkage assumptions need confirmation against current Meta dashboard/app mode before live rollout.
 - **v1.3 accepted residuals:** CL-02 audit-open heuristic may report u28/uik/krt/ttk `[missing]` (formally accepted, scoped; ttk PLAN-only deferred). D-14/WR-02 focus trap completo deferred. Runtime/browser/Nyquist residuals accepted per evidence.
 - **Process debt:** `23-06-PLAN.md` and `23-07-PLAN.md` exist without SUMMARYs (stale gap-closure drafts superseded by Phases 24/25).
-- **Carry-over (out of v1.5 scope unless pulled in):** v1.4 IntegrationsClient 401 recovery alignment, Phase 26 live smoke, Nyquist partial 26/27/28; v1.2 PUB-01..08 traceability, TEST-04/DOC-01/AUD-05 handoffs; v1.1 EXTR/PUBL/SRCH/UIUX caveats, canonical live smoke, DB-backed test reproducibility.
+- **Carry-over (out of v1.6 scope unless pulled in):** v1.4 IntegrationsClient 401 recovery alignment, Phase 26 live smoke, Nyquist partial 26/27/28; v1.2 PUB-01..08 traceability, TEST-04/DOC-01/AUD-05 handoffs; v1.1 EXTR/PUBL/SRCH/UIUX caveats, canonical live smoke, DB-backed test reproducibility.
 
 ### Deferred Items
 
@@ -129,11 +145,7 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 
 ## Session Continuity
 
-Last session: 2026-11-27T00:14:30.000Z
-Stopped at: Phase 33 complete — v1.5 audit traceability reconciled
+Last session: 2026-11-29T00:00:00.000Z
+Stopped at: v1.6 roadmap created
 Resume file: None
-Next: Run milestone audit/completion flow (`/gsd-audit-milestone` or `/gsd-complete-milestone`) as appropriate
-
-## Operator Next Steps
-
-- Start the next milestone with /gsd-new-milestone
+Next: `/gsd-discuss-phase 34` — clarify city cleanup evidence/FK audit expectations and confirm Phase 34 scope details before planning
