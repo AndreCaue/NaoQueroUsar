@@ -2,8 +2,10 @@
 
 ## Current State
 
-**Latest shipped milestone:** v1.5 Integração Instagram na Revisão — **shipped 2026-11-27** (audit `tech_debt`, 17/17 requirements satisfied, 5/5 phases, 11/11 plans, 17/17 integration, 4/4 E2E flows, no critical blockers; tech debt accepted).
+**Latest shipped milestone:** v1.5 Integra??o Instagram na Revis?o ? **shipped 2026-11-27** (audit `tech_debt`, 17/17 requirements satisfied, 5/5 phases, 11/11 plans, 17/17 integration, 4/4 E2E flows, no critical blockers; tech debt accepted).
 **Archives:** `.planning/milestones/v1.5-ROADMAP.md`, `.planning/milestones/v1.5-REQUIREMENTS.md`, `.planning/milestones/v1.5-MILESTONE-AUDIT.md`
+
+**v1.6 in progress:** Phase 35 (Salary Default Normalization) complete and verified 2026-11-29 (SALR-01, SALR-02).
 
 **Previous milestones:**
 
@@ -154,4 +156,4 @@ This document evolves at phase transitions and milestone boundaries.
 
 ---
 
-_Last updated: 2026-11-29 after v1.6 milestone start (scope confirmed; requirements/roadmap pending)_
+_Last updated: 2026-11-29 after Phase 35 completion (SALR-01/SALR-02 verified)_
