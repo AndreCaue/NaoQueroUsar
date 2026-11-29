@@ -577,3 +577,132 @@ async def test_requires_auth(client, db_session, admin_password):
     # Me
     resp = await client.get("/api/v1/admin/me")
     assert resp.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# SALR-02: Salary normalization on admin write boundaries
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_update_salary_omitted_does_not_mutate(client, db_session, admin_password):
+    """PUT omitting salary preserves existing DB salary (D-01)."""
+    token = await _login(client, admin_password)
+    job = Job(
+        title="Vaga Salário Preservado",
+        city="Americana",
+        contact_phone="+55 11 90000-7001",
+        salary="R$ 2.500",
+        status=JobStatus.pending,
+    )
+    db_session.add(job)
+    await db_session.flush()
+
+    resp = await client.put(
+        f"/api/v1/admin/jobs/{job.id}",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"title": "Vaga Salário Preservado"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["salary"] == "R$ 2.500"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("salary_value", [None, "", "   "])
+async def test_update_salary_null_blank_whitespace_normalizes_to_a_combinar(
+    client, db_session, admin_password, salary_value
+):
+    """PUT with explicit null/blank/whitespace salary normalizes to A combinar (D-02/D-03)."""
+    token = await _login(client, admin_password)
+    job = Job(
+        title="Vaga Salário Normalizar",
+        city="Americana",
+        contact_phone="+55 11 90000-7002",
+        salary="R$ 9.999",
+        status=JobStatus.pending,
+    )
+    db_session.add(job)
+    await db_session.flush()
+
+    resp = await client.put(
+        f"/api/v1/admin/jobs/{job.id}",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"salary": salary_value},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["salary"] == "A combinar"
+
+
+@pytest.mark.asyncio
+async def test_update_salary_trims_non_empty(client, db_session, admin_password):
+    """PUT with explicit non-empty salary trims surrounding whitespace (D-04)."""
+    token = await _login(client, admin_password)
+    job = Job(
+        title="Vaga Salário Trim",
+        city="Americana",
+        contact_phone="+55 11 90000-7003",
+        salary="R$ 1.000",
+        status=JobStatus.pending,
+    )
+    db_session.add(job)
+    await db_session.flush()
+
+    resp = await client.put(
+        f"/api/v1/admin/jobs/{job.id}",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"salary": "  R$ 3.000  "},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["salary"] == "R$ 3.000"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored_salary", [None, "", "   "])
+async def test_approve_normalizes_missing_blank_salary(
+    client, db_session, admin_password, stored_salary
+):
+    """Approve normalizes missing/blank/whitespace salary to A combinar (D-05)."""
+    token = await _login(client, admin_password)
+    suffix = {None: "0", "": "1", "   ": "2"}[stored_salary]
+    job = Job(
+        title=f"Vaga Aprovar Salário {stored_salary!r}",
+        city="Americana",
+        contact_phone=f"+55 11 90000-71{suffix}",
+        salary=stored_salary,
+        status=JobStatus.pending,
+    )
+    db_session.add(job)
+    await db_session.flush()
+
+    resp = await client.patch(
+        f"/api/v1/admin/jobs/{job.id}/approve",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["job"]["status"] == "published"
+    assert body["job"]["salary"] == "A combinar"
+
+
+@pytest.mark.asyncio
+async def test_approve_preserves_explicit_non_empty_salary(client, db_session, admin_password):
+    """Approve preserves explicit non-empty salary as-is, no unnecessary mutation (D-06)."""
+    token = await _login(client, admin_password)
+    job = Job(
+        title="Vaga Aprovar Salário Explícito",
+        city="Americana",
+        contact_phone="+55 11 90000-7200",
+        salary="  R$ 4.000  ",
+        status=JobStatus.pending,
+    )
+    db_session.add(job)
+    await db_session.flush()
+
+    resp = await client.patch(
+        f"/api/v1/admin/jobs/{job.id}/approve",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["job"]["status"] == "published"
+    assert body["job"]["salary"] == "  R$ 4.000  "

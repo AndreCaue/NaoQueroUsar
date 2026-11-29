@@ -163,6 +163,9 @@ async def approve_job(session: AsyncSession, job: Job) -> Job:
     ``GET /public/jobs`` filters on ``expires_at > now()``, so it would be
     invisible forever even though the admin saw "aprovada e publicada".
     """
+    current_salary = job.salary
+    if current_salary is None or not str(current_salary).strip():
+        job.salary = "A combinar"
     job.status = JobStatus.published
     job.expires_at = datetime.now(timezone.utc) + PUBLISHED_TTL
     await session.flush()

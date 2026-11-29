@@ -153,6 +153,16 @@ class JobUpdate(BaseModel):
     contact_email: str | None = Field(default=None, max_length=254)
     contact_phone: str | None = Field(default=None, max_length=30)
 
+    @field_validator("salary", mode="before")
+    @classmethod
+    def _normalize_salary(cls, value: str | None) -> str:
+        if value is None:
+            return "A combinar"
+        stripped = str(value).strip()
+        if stripped == "":
+            return "A combinar"
+        return stripped
+
     @field_validator("title")
     @classmethod
     def _title_not_blank(cls, value: str | None) -> str | None:
