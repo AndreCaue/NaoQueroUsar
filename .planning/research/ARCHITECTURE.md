@@ -1,292 +1,344 @@
-# Architecture Research: Instagram Publishing Integration (v1.5)
+# Architecture Research: v1.6 Ajustes Admin, Cidades e Social
 
-**Domain:** Add Instagram Graph API Content Publishing to existing EmpregaNoix Facebook/Meta social review-and-publish architecture
-**Researched:** 2026-11-23
-**Confidence:** MEDIUM-HIGH (HIGH on existing codebase integration points from direct code reading; MEDIUM on Meta Instagram Graph API behavior/details that must be confirmed against current Meta docs before implementation)
+**Domain:** Subsequent milestone integration (admin UX polish, city whitelist, social draft prefill, salary default)
+**Researched:** 2026-11-29
+**Confidence:** HIGH (based on direct codebase inspection)
 
-## Standard Architecture
+## Scope
+
+This document covers only the four v1.6 changes and how they integrate with the existing FastAPI + Next.js + SQLAlchemy/Postgres + Groq + social pipeline architecture:
+
+1. Botão “Voltar para Painel admin” (`/admin`) nas telas admin: Colar vagas, Revisar vagas, Publicações no Facebook e Integrações.
+2. Whitelist de cidades restrita a Santa Bárbara d'Oeste, Americana, Sumaré e Nova Odessa; vagas existentes fora da nova whitelist removidas pela opção mais simples.
+3. Preenchimento automático de rascunhos de postagem Facebook e Instagram ao extrair/criar vaga revisada, respeitando prontidão de cada plataforma (rascunho mantido; desabilitado com tag/indicador quando não pronto).
+4. Salário ausente preenchido com “A combinar” na extração de novas vagas e ao editar/salvar/revisar (sem backfill em vagas existentes).
+
+## Standard Architecture (Existing, Relevant Slices)
 
 ### System Overview
 
 ```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                         Admin Review UI (Next.js)                            │
-├──────────────────────────────────────────────────────────────────────────────┤
-│  ReviewQueue/EditJobDialog                                                   │
-│  ┌──────────────────────────────┐  ┌──────────────────────────────────────┐ │
-│  │ Facebook Section (existing)  │  │ Instagram Section (NEW)              │ │
-│  │ - draft text/editor          │  │ - toggle enabled                     │ │
-│  │ - publish now/schedule       │  │ - caption editor + counters          │ │
-│  │ - generate/save/regenerate   │  │ - image source/preview               │ │
-│  │ - status/retry               │  │ - status/retry/permalink             │ │
-│  └──────────────┬───────────────┘  └──────────────────┬───────────────────┘ │
-├─────────────────┴─────────────────────────────────────┴──────────────────────┤
-│                         FastAPI Admin/Social API                              │
-├──────────────────────────────────────────────────────────────────────────────┤
-│  Existing                          │  New/Modified                           │
-│  - /admin/jobs/{id}/approve        │  - provider-aware draft/status/retry    │
-│  - /admin/jobs/{id}/social-post*   │  - instagram draft/generate/save        │
-│  - /admin/jobs/{id}/social-status  │  - image upload/generate/preview URL    │
-│  - /admin/jobs/{id}/social-post/   │  - approve registers both providers     │
-│    retry                           │    independently                        │
-│  - /admin/social-posts            │  - worker processes facebook+instagram  │
-│  - /admin/social/worker (cron)     │                                         │
-├────────────────────────────────────┴─────────────────────────────────────────┤
-│                         Social Domain Services                               │
-├──────────────────────────────────────────────────────────────────────────────┤
-│  Shared/Existing                   │  New                                    │
-│  - SocialPublisher protocol        │  - InstagramPublisher                    │
-│  - PublishResult/FailureCategory   │  - IG container create/poll/publish     │
-│  - publish_pipeline (FB-specific)  │  - provider-aware pipeline/dispatcher   │
-│  - post_generation (FB text)       │  - instagram caption generation/policy  │
-│  - meta_oauth/token crypto         │  - ig-user-id resolution/cache          │
-│  - site-first approve registration │  - image asset service/storage/URL      │
-├────────────────────────────────────┴─────────────────────────────────────────┤
-│                         Persistence (Neon/Postgres)                          │
-├──────────────────────────────────────────────────────────────────────────────┤
-│  social_accounts      social_posts        social_post_logs   social_media_*  │
-│  + ig_user_id?        + provider=ig       (shared)            (NEW, image    │
-│  + ig_username?       + caption/media     attempt/result     asset metadata  │
-│  token reused           fields/permalink    per provider       + public URL) │
-└──────────────────────────────────────────────────────────────────────────────┘
-                                       │
-                                       ▼
-                        Meta Graph API / Instagram Graph API
-                        - /{page-id}?fields=instagram_business_account
-                        - /{ig-user-id}/media  (container)
-                        - /{ig-container-id}?fields=status_code,status
-                        - /{ig-user-id}/media_publish
+┌──────────────────────────────────────────────────────────────────────┐
+│                        Frontend (Next.js App Router)                 │
+├──────────────────────────────────────────────────────────────────────┤
+│  Public board          Admin pages (/admin/*)                        │
+│  - filters/cities      - paste/extract                               │
+│  - job cards/modal     - review queue + EditJobDialog                │
+│                        - social-posts list                           │
+│                        - integracoes                                 │
+├──────────────────────────────────────────────────────────────────────┤
+│                     FastAPI API (v1)                                 │
+├──────────────────────────────────────────────────────────────────────┤
+│  Public routes         Admin routes            Social services        │
+│  - /public/jobs        - /admin/extract        - post_generation     │
+│  - /public/chat-search - /admin/jobs*          - instagram_readiness  │
+│  - /public/ig-media    - /admin/social-posts   - image_media         │
+│                        - /admin/integrations   - publish_pipeline    │
+├──────────────────────────────────────────────────────────────────────┤
+│                     Persistence / External                           │
+│  Postgres (Neon)       Groq (extraction/FB draft)  Meta Graph APIs   │
+│  jobs, social_posts,   APScheduler/worker          Turnstile         │
+│  social_accounts...                                                   │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
-### Component Responsibilities
+### Component Responsibilities (Integration-Relevant)
 
-| Component | Responsibility | Existing/New | Notes |
-|-----------|----------------|--------------|-------|
-| `SocialAccount` / `social_accounts` | Stores connected Meta Page, encrypted page token, connection status; should also expose/cache Instagram Business account identity | **MODIFY** | Reuse same Page token for IG calls. Add `ig_user_id` (and optionally `ig_username`) or equivalent durable field after resolving from linked Page. |
-| `SocialPost` / `social_posts` | Per-job, per-provider publish record with status, schedule, attempts, retry, external id, errors, timestamps | **MODIFY** | Already has `provider` + unique `(job_id, provider)`. Add IG-specific fields: `caption`/reuse `text`, `media_asset_id`/`image_url`, `permalink`, `external_container_id` or generic metadata; keep status machine shared. |
-| `SocialPostLog` | Attempt/result audit log | **REUSE/MINOR EXTEND** | Already provider-agnostic via `social_post_id`. May add `provider`/`step` metadata if useful, but not required if response_summary captures container/publish step. |
-| `SocialPublisher` protocol | Provider publish contract | **REUSE** | Keep protocol stable; IG publisher implements same shape. Consider extending `PublishResult` with `permalink`, `external_container_id`, `raw_status` as optional safe fields. |
-| `FacebookPublisher` | FB Graph `/{page}/feed` publish | **REUSE** | No behavior change except shared type evolution. |
-| `InstagramPublisher` | IG 2-step Content Publishing | **NEW** | Create container, poll status, publish. Must return safe `PublishResult`; no tokens in logs/errors. |
-| `publish_pipeline.py` | Claim, integration checks, publish, retry/finalize, idempotency, logging | **MODIFY (significant)** | Currently hardcoded to Facebook. Refactor to provider-aware orchestration while preserving existing FB behavior and counters. |
-| `post_generation.py` | Draft generation/sanitization/schedule conversion | **MODIFY/EXTEND** | FB text rules differ from IG caption rules (hashtags, 2200 chars, no clickable link CTA, image required). Add IG caption generator/policy or parallel module; keep FB path intact. |
-| `meta_oauth.py` | Meta OAuth, token exchange, page selection, connection verification | **MODIFY** | Extend scopes for IG permissions; during page selection/verification resolve and persist `ig-user-id`; status endpoint should report IG readiness. |
-| `admin.py` social endpoints | Draft CRUD, approve registration, status, retry, worker | **MODIFY** | Make provider-aware. Avoid breaking existing FB frontend contracts; add explicit provider param or parallel IG endpoints, then migrate UI. |
-| `ReviewQueue.tsx` / `EditJobDialog.tsx` | Admin review and social controls | **MODIFY** | Add Instagram section alongside Facebook with independent toggle/state/status. Keep FB UX/regression-safe. |
-| `frontend/lib/api.ts` | Admin API client/types | **MODIFY** | Add IG draft/status types and provider-aware calls. |
-| Public media serving | Publicly fetchable image URL for Meta | **NEW** | Serve image bytes from stable public URL. Must be unauthenticated, HTTPS in prod, cacheable, and not expose admin-only data. |
-| Image asset generation/storage | Create or store mandatory IG image | **NEW** | Accept selected origin (logo/card/upload - decision pending) and normalize to IG-compatible JPEG/size; persist metadata and public URL. |
+| Component | Responsibility | v1.6 Impact |
+|-----------|----------------|-------------|
+| `backend/app/services/cities.py` | Canonical city whitelist/alias/slug resolution for public/admin/CRUD filters | **MODIFY**: replace whitelist with 4 new cities |
+| `backend/app/services/extraction/extractor.py` | LLM output grounding, city normalization, salary clipping, candidate classification | **MODIFY**: align city table to new whitelist; default missing salary to `A combinar` |
+| `backend/app/api/v1/extract.py` | Sync extraction endpoint, bulk create pending/needs_review, summary alerts | **MODIFY**: capture created jobs; trigger best-effort FB/IG draft prefill after commit |
+| `backend/app/api/v1/admin.py` | Admin job CRUD/review/approve, social draft endpoints, status/logs/retry | **MODIFY**: salary default on edit/save/review write paths as needed; possibly shared draft prefill helper usage |
+| `backend/app/crud/jobs.py` | Job queries/writes, `bulk_create_pending`, active cities, delete expired | **MODIFY**: `bulk_create_pending` already returns jobs (usable); possible helper for city cleanup not needed if migration-only |
+| `backend/app/crud/social_posts.py` | Draft upsert/status/logs/retry-state computation | **MODIFY/USE**: reuse `upsert_draft`/`get_by_job_provider` for prefill; no schema change expected |
+| `backend/app/services/social/post_generation.py` | FB draft generation (LLM+fallback) and IG deterministic template | **USE**: call existing generators for auto-prefill; IG template already deterministic |
+| `backend/app/services/social/meta_oauth.py` / `instagram_readiness.py` | FB connection status and IG readiness resolution/persistence | **USE**: read readiness to decide `publish_enabled`/tag state for prefilled drafts |
+| `backend/app/schemas/job.py` | Job public/admin/update schemas and validation | **MODIFY**: `JobUpdate` salary normalization/default behavior; city validation already delegates to `resolve_city` |
+| `frontend/lib/cities.ts` | Frontend city options/slug resolution/labeling | **MODIFY**: replace 4-city list and aliases |
+| `frontend/app/admin/*/page.tsx` | Admin screen shells | **MODIFY**: add back-to-panel button on 4 target screens |
+| `frontend/app/admin/review/EditJobDialog.tsx` | Edit/save/review UI, FB/IG draft controls, IG readiness/publish toggle | **MODIFY**: salary default UX/submit behavior; show disabled/tag indicator for not-ready prefilled drafts |
+| `backend/app/api/v1/public.py` | Public jobs/chat/search guidance copy | **MODIFY**: remove hardcoded old city names in chat guidance text |
+| `backend/app/services/intent/*` | NL intent extraction/mapping for chat-search | **MODIFY/VERIFY**: ensure city whitelist and guidance align with new 4 cities; avoid stale SP/RJ/BH/Remoto assumptions |
 
-## Recommended Project Structure
+## Recommended Project Structure (Changes Only)
 
 ```
-backend/app/
-├── api/v1/
-│   ├── admin.py                     # MODIFY: provider-aware social endpoints, approve handles IG
-│   ├── integrations.py              # MODIFY: IG readiness in status/verify/connect flow
-│   └── public.py                    # MODIFY or add media route: public image serving endpoint
-├── crud/
-│   ├── social_accounts.py           # MODIFY: fetch/store IG account identity
-│   ├── social_posts.py              # MODIFY: provider-aware status/retry/listing; IG fields
-│   └── social_media.py              # NEW: image asset CRUD (if persisted in DB/storage table)
-├── models/
-│   ├── social_account.py            # MODIFY: ig_user_id / ig_username / ig linkage fields
-│   ├── social_post.py               # MODIFY: IG caption/media/permalink/container fields
-│   ├── social_post_log.py           # REUSE or minor extend
-│   └── social_media_asset.py        # NEW: image metadata/storage reference/public token/path
-├── schemas/
-│   ├── social_posts.py              # MODIFY: provider-aware draft/status; IG fields, counters, warnings
-│   └── social_integrations.py       # MODIFY: IG connection/readiness fields
-├── services/social/
-│   ├── publisher.py                 # REUSE: protocol
-│   ├── types.py                     # MODIFY: richer PublishResult/SocialPostPayload or provider payloads
-│   ├── facebook.py                  # REUSE: existing FB publisher
-│   ├── instagram.py                 # NEW: IG Graph publisher (container+poll+publish)
-│   ├── publish_pipeline.py          # MODIFY: provider-aware orchestration/dispatch
-│   ├── post_generation.py           # MODIFY: split FB/IG caption generation or add IG module
-│   ├── caption_policy.py            # NEW (optional): IG caption normalization/hashtag/count warnings
-│   ├── meta_oauth.py                # MODIFY: scopes, ig-user-id resolution, verify
-│   ├── image_assets.py              # NEW: image source resolution, generation, validation
-│   └── media_storage.py             # NEW: store/serve strategy (local file/DB/object storage)
-└── core/config.py                   # MODIFY: IG/media settings, public media base URL if needed
+.planning/research/
+└── ARCHITECTURE.md                # this file
+
+backend/
+├── app/
+│   ├── api/v1/
+│   │   ├── admin.py               # MOD: salary normalization hooks / draft prefill integration point
+│   │   ├── extract.py             # MOD: capture created jobs, best-effort draft prefill
+│   │   └── public.py              # MOD: chat guidance text city list
+│   ├── crud/
+│   │   ├── jobs.py                # USE: bulk_create_pending returns jobs
+│   │   └── social_posts.py        # USE/MOD?: prefill helper may live here or service
+│   ├── schemas/
+│   │   └── job.py                 # MOD: JobUpdate salary default/coercion
+│   ├── services/
+│   │   ├── cities.py              # MOD: canonical whitelist replacement
+│   │   ├── extraction/
+│   │   │   └── extractor.py       # MOD: city table alignment + salary default
+│   │   └── social/
+│   │       ├── post_generation.py # USE: existing generators
+│   │       └── ...                # USE: readiness checks
+│   └── ...
+├── alembic/versions/
+│   └── <new>_cleanup_jobs_outside_city_whitelist.py  # NEW: simplest data cleanup migration
+└── tests/                         # MOD: update hardcoded cities/salary expectations
 
 frontend/
-├── app/admin/review/
-│   ├── EditJobDialog.tsx            # MODIFY: add Instagram section, independent state/actions
-│   └── ReviewQueue.tsx              # MODIFY: show per-provider status badges/outcomes
-├── app/admin/integracoes/
-│   └── IntegrationsClient.tsx       # MODIFY: show IG linkage/readiness, scopes/reconnect guidance
-└── lib/api.ts                       # MODIFY: provider-aware social draft/status/retry types/functions
+├── app/admin/
+│   ├── paste/page.tsx             # MOD: add back button
+│   ├── review/page.tsx            # MOD: add back button
+│   ├── social-posts/page.tsx      # MOD: add back button
+│   ├── integracoes/page.tsx       # MOD: add back button
+│   └── review/EditJobDialog.tsx   # MOD: salary default, draft readiness tag/disabled UX
+├── components/admin/
+│   └── AdminBackToPanelLink.tsx   # NEW (recommended): shared back button/link
+├── lib/
+│   └── cities.ts                  # MOD: new whitelist/options/aliases
+└── tests/                         # MOD: update city fixtures/expectations
 ```
 
 ### Structure Rationale
 
-- **`services/social/instagram.py`:** Keep IG API specifics isolated from Facebook and pipeline orchestration. The 2-step flow is materially different from FB feed publish.
-- **`services/social/image_assets.py` + `media_storage.py`:** Image generation/storage/public serving is a new concern with security/operability constraints; do not bury it in post generation or API handlers.
-- **Provider-aware CRUD/pipeline, not duplicate tables per provider:** `social_posts` already models per-provider records. Reuse it to keep independence/idempotency/audit consistent.
-- **Public media endpoint in backend/public API:** Meta fetches image URL server-side; URL must be public. Keeping it in backend avoids coupling to Vercel admin deployment and makes URL lifecycle controllable.
+- **`services/cities.py` as canonical backend whitelist:** it already centralizes aliases/slugs/canonical resolution used by public and admin routes. Keep it authoritative to avoid drift.
+- **Extraction keeps its own normalization but must not diverge:** `extractor.py` currently has a separate `ALLOWED_CITIES/CITY_MAP`. v1.6 should either derive from `services.cities` or duplicate with a clear single-source test; duplication is acceptable only if guarded by tests because this module already owns extraction-specific normalization behavior.
+- **Draft prefill as best-effort service/helper:** extraction/creation should not fail because social draft prefill failed. A small service function (e.g. `prefill_social_drafts_for_job`) keeps `extract.py` and admin flows thin.
+- **Alembic data migration for cleanup:** “simplest” and reproducible across environments; avoids manual SQL and keeps deploy/order explicit.
 
 ## Architectural Patterns
 
-### Pattern 1: Provider-Aware Social Post Records (Keep, Extend)
+### Pattern 1: Canonical Domain Whitelist with Adapter Edges
 
-**What:** One `SocialPost` row per `(job_id, provider)` with shared lifecycle status and per-provider payload/result fields.
-**When to use:** Always for Facebook/Instagram publish records.
-**Trade-offs:** Shared table keeps dashboard/retry/idempotency simple; but columns become a superset. Avoid excessive provider-specific columns by using a small number of explicit fields plus carefully scoped JSON only if necessary.
-
-**Example:**
-```python
-# Existing shape already supports independence
-UniqueConstraint("job_id", "provider", name="uq_social_posts_job_provider")
-
-# Extend with explicit IG fields (preferred over opaque JSON for queryability)
-caption_text = mapped_column(Text, nullable=True)      # or keep `text` as caption/body
-image_asset_id = mapped_column(UUID, ForeignKey("social_media_assets.id"), nullable=True)
-external_container_id = mapped_column(String(255), nullable=True)
-permalink = mapped_column(String(512), nullable=True)
-```
-
-**Recommendation:** Keep `text` as provider-facing content body/caption to minimize migration churn; add `permalink`, `external_container_id`, and image reference fields. Be explicit in schema/docs that `text` means FB message or IG caption depending on provider.
-
-### Pattern 2: Separate Publisher Adapters Behind Shared Pipeline Contract
-
-**What:** Keep `SocialPublisher.publish(payload) -> PublishResult`, implement `FacebookPublisher` and `InstagramPublisher`.
-**When to use:** For actual Meta API calls.
-**Trade-offs:** Clean boundary and testability; IG is multi-step so "publish" internally performs create/poll/publish. That fits if result captures final outcome and idempotency keys are persisted.
+**What:** One canonical city definition drives validation/normalization; UI labels, extraction aliases, and NL intent mapping adapt to it.
+**When to use:** When the same domain concept is used by extraction, persistence, filters, and LLM intent mapping.
+**Trade-offs:** Small upfront refactor, but prevents silent drift. Leaving duplicated tables is faster now but high regression risk.
 
 **Example:**
 ```python
-class SocialPublisher(Protocol):
-    async def publish(self, post: SocialPostPayload) -> PublishResult: ...
-
-class InstagramPublisher(SocialPublisher):
-    async def publish(self, post: SocialPostPayload) -> PublishResult:
-        # 1) create container
-        # 2) poll container status until ready/timeout
-        # 3) publish container
-        # 4) fetch permalink if needed
-        return PublishResult(ok=True, external_post_id=media_id, permalink=permalink)
+# backend/app/services/cities.py (target shape)
+CITY_OPTIONS = (
+    {"slug": "santa-barbara-doeste", "canonical": "Santa Bárbara d'Oeste"},
+    {"slug": "americana", "canonical": "Americana"},
+    {"slug": "sumare", "canonical": "Sumaré"},
+    {"slug": "nova-odessa", "canonical": "Nova Odessa"},
+)
 ```
 
-**Caution:** Do not put DB writes inside publisher. Publisher returns outcome; pipeline persists state transitions/logs.
+### Pattern 2: Best-Effort Side Effects After Primary Commit
 
-### Pattern 3: Pipeline Orchestrator per Provider, Shared Core
-
-**What:** Extract provider-specific preflight/build/publisher selection from `publish_pipeline.py`, keep shared claim/log/retry/idempotency/finalization rules.
-**When to use:** Needed because current pipeline is Facebook-coupled (`get_active_connected_facebook_account`, FB message/link, FacebookPublisher).
-**Trade-offs:** Refactor risk to existing FB flow; mitigate by preserving FB behavior with characterization tests before changing.
+**What:** Persist the primary job-extraction transaction first, then attempt social draft prefill in isolated try/except blocks; log warnings, do not roll back jobs.
+**When to use:** Side effect is valuable but non-authoritative (social drafts) and primary action (extract/review) must succeed.
+**Trade-offs:** Possible missing drafts on transient failures; acceptable because drafts are recoverable via existing generate endpoints/UI.
 
 **Example:**
 ```python
-async def process_claimed_post(session, post, settings=None, publisher=None):
-    if post.provider == "facebook":
-        return await _process_facebook(session, post, settings, publisher)
-    if post.provider == "instagram":
-        return await _process_instagram(session, post, settings, publisher)
-    return "skipped"
+jobs = await bulk_create_pending(session, rows)
+await session.commit()
+try:
+    await prefill_social_drafts_for_jobs(session, jobs, settings)
+    await session.commit()
+except Exception:
+    await session.rollback()
+    logger.warning("social_draft_prefill_failed", exc_info=True)
 ```
 
-**Recommendation:** Start with explicit provider dispatch functions, then extract common helpers (`append_log`, `classify`, `compute_next_retry`, idempotent guards). Avoid over-abstracting into a plugin framework.
+### Pattern 3: Readiness-Gated Draft Enablement
 
-### Pattern 4: Public Media Asset with Opaque Stable URL
-
-**What:** Store image asset and expose through a public, non-guessable/stable URL that Meta can fetch. The IG container uses `image_url`.
-**When to use:** Mandatory for IG image publishing.
-**Trade-offs:** Simple backend serving works, but disk persistence/hosting matters. External object storage is more durable; local filesystem may be ephemeral on Render.
+**What:** Always create/prefill draft content when possible, but set `publish_enabled`/UI state based on platform readiness.
+**When to use:** Platform may be disconnected/unready, but admin should still see prepared content.
+**Trade-offs:** More state to explain in UI; better than hiding drafts or pretending publish is possible.
 
 **Example:**
-```text
-POST /api/v1/admin/jobs/{id}/instagram/image  -> creates asset, returns preview URL
-GET  /api/v1/public/media/{asset_token}.jpg   -> public image bytes for Meta/browser preview
+```python
+fb_ready = account.status == SocialAccountStatus.connected
+ig_ready = account.ig_readiness_state == "ready"
+await upsert_draft(..., provider="facebook", publish_enabled=fb_ready)
+await upsert_draft(..., provider="instagram", publish_enabled=ig_ready)
 ```
 
-**Recommendation:** Treat public image URL as a first-class persisted field. Do not generate ephemeral signed URLs that expire before Meta fetches/publishes.
+## Data Flow Changes
 
-## Data Flow
-
-### Request Flow
+### 1) Admin “Voltar para Painel admin” (Frontend-only)
 
 ```
-[Admin edits IG section in Review]
+Admin user on /admin/paste|review|social-posts|integracoes
     ↓
-[PUT/POST /admin/jobs/{id}/social-post?provider=instagram]
+Clicks "Voltar para Painel admin"
     ↓
-[Validate caption + image requirement + schedule]
+Next.js Link href="/admin"
     ↓
-[Persist social_posts row (provider=instagram, status=draft/scheduled)]
-    ↓
-[Admin approves job]
-    ↓
-[approve_job() commits site publish FIRST]
-    ↓
-[Register/schedule Facebook draft (existing) AND Instagram draft (new), independently]
-    ↓
-[BackgroundTasks/cron worker claims eligible social_posts rows by provider]
-    ↓
-[InstagramPublisher: create container -> poll status -> publish]
-    ↓
-[Persist external IDs/permalink/status/logs; UI polls/status endpoints]
+Admin dashboard (/admin/page.tsx)
 ```
 
-### State Management
+**Integration points:**
+- Add shared `components/admin/AdminBackToPanelLink.tsx` (recommended) or inline `Link` in each page.
+- Modify 4 page shells: `frontend/app/admin/paste/page.tsx`, `frontend/app/admin/review/page.tsx`, `frontend/app/admin/social-posts/page.tsx`, `frontend/app/admin/integracoes/page.tsx`.
+- Do **not** add to `frontend/app/admin/page.tsx` (dashboard) and avoid global insertion in `AdminLayout` unless conditional by pathname.
+
+**New vs modified:** NEW shared component (optional) + 4 MODIFIED pages.
+
+### 2) City Whitelist Replacement + Cleanup
 
 ```
-[DB: social_posts row per provider]
-    ↓ (admin GET status/draft)
-[Review UI local state per provider]
-    ↓ (user edits/generates/saves)
-[Admin API validates/persists]
-    ↓ (approve/worker)
-[Pipeline transitions: draft/scheduled -> publishing -> published/failed]
+                ┌──────────────────────────────┐
+                │ Canonical whitelist (new 4)  │
+                │ services/cities.py           │
+                └──────────────┬───────────────┘
+                               │
+        ┌──────────────────────┼──────────────────────┐
+        ▼                      ▼                      ▼
+ Extraction normalize      Admin/public filters    Frontend options
+ extractor.py              resolve_city()/CRUD     lib/cities.ts
+        │                      │                      │
+        └──────────────┬───────┴──────────────┬───────┘
+                       ▼                      ▼
+                jobs.city canonical        UI labels/slugs
+                       │
+                       ▼
+           Alembic data migration deletes rows outside whitelist
+```
+
+**Integration points (MODIFIED):**
+- `backend/app/services/cities.py`: replace `CITY_ALIASES`, `CANONICAL_TO_SLUG`, `ACTIVE_CITY_SLUG_ORDER`; keep `resolve_city`/`canonical_to_slug` signatures.
+- `backend/app/services/extraction/extractor.py`: replace `ALLOWED_CITIES`, `CITY_MAP`, and ensure normalization maps old variants only if still useful; reject/needs_review outside new whitelist.
+- `frontend/lib/cities.ts`: replace `CITY_OPTIONS`, `CitySlug` union, aliases in `CITY_TEXT_TO_SLUG`.
+- `backend/app/api/v1/public.py`: update hardcoded guidance string listing supported cities.
+- `backend/app/services/intent/schema.py` / `intent/mapper.py` / `intent/client.py` / tests: verify no hardcoded SP/RJ/BH/Remoto assumptions remain; chat intent must map/limit to new 4 cities.
+- `backend/app/schemas/job.py`: no structural change needed, but behavior changes because it calls `resolve_city`.
+
+**Data cleanup (NEW):**
+- Add Alembic data migration in `backend/alembic/versions/` that deletes jobs whose `city` not in `('Santa Bárbara d\'Oeste', 'Americana', 'Sumaré', 'Nova Odessa')`.
+- Deletion is simplest and safe because `social_posts.job_id` has `ondelete="CASCADE"` (`backend/app/models/social_post.py`); `social_post_logs` cascade from `social_posts`. Verify any other `jobs.id` FK before migration (search models/migrations for `ForeignKey("jobs.id")`).
+- Migration should be deterministic and idempotent enough for deploys; document that it is destructive by product decision.
+
+**Risks/notes:**
+- This removes `Remoto` and the old capitals; public filters, chat examples, extraction behavior, and many tests will change.
+- `list_active_cities()` will naturally return only active cities from the new whitelist because `ACTIVE_CITY_SLUG_ORDER` is filtered by canonical mapping.
+
+### 3) Auto-Fill Social Drafts on Extraction/Create Reviewed Job
+
+```
+Admin paste/extract
     ↓
-[Review/Admin status views reflect per-provider state]
+POST /api/v1/admin/extract (extract.py)
+    ↓
+extract_jobs() -> candidates (pending/needs_review)
+    ↓
+bulk_create_pending(session, rows) -> created Job rows
+    ↓
+COMMIT jobs (primary success boundary)
+    ↓
+Best-effort prefill_social_drafts_for_jobs(created_jobs)
+    ├─ load FB account/status (connected?)
+    ├─ load IG readiness (ready?)
+    ├─ for each job:
+    │   ├─ FB draft: generate_draft_for_job() or template fallback
+    │   │   upsert_draft(provider='facebook', publish_enabled=fb_ready)
+    │   └─ IG draft: generate_instagram_draft_for_job()
+    │       upsert_draft(provider='instagram', publish_enabled=ig_ready)
+    ↓
+COMMIT drafts (separate) / rollback draft-only on failure
+    ↓
+Return extraction summary unchanged (or with non-blocking warning only if desired)
 ```
 
-### Key Data Flows
+**Integration points:**
+- `backend/app/api/v1/extract.py`: **MODIFY**. Capture `created_jobs = await bulk_create_pending(...)`; after primary commit, call prefill helper in try/except. Do not fail extraction if prefill fails.
+- `backend/app/crud/jobs.py`: **USE**. `bulk_create_pending` already returns `list[Job]`.
+- `backend/app/crud/social_posts.py`: **USE**. `upsert_draft` supports `provider` and `publish_enabled`.
+- `backend/app/services/social/post_generation.py`: **USE**. `generate_draft_for_job` and `generate_instagram_draft_for_job`.
+- `backend/app/crud/social_accounts.py` / `models/social_account.py`: **USE**. Determine FB connected and IG readiness.
+- `backend/app/services/social/meta_oauth.py` or a new small readiness helper: **USE/NEW**. Need a simple “current readiness snapshot” for prefill. Avoid calling Meta Graph during extraction; use persisted account/readiness fields.
+- `frontend/app/admin/review/EditJobDialog.tsx`: **MODIFY**. When draft exists with `publish_enabled=false` because platform not ready, show disabled state and a tag/indicator (e.g., “Plataforma não pronta” / “Desabilitado por prontidão”) while keeping draft text visible/editable as allowed. Current IG UI already has toggle + readiness; FB UI needs equivalent readiness-aware indicator if auto-prefilled.
+- `frontend/app/admin/review/ReviewQueue.tsx` / `social-posts` views: **VERIFY**. Draft prefill may change status counts/visibility; ensure UI handles pre-created drafts cleanly.
 
-1. **Instagram draft save:** Admin edits caption/image/schedule in review -> backend validates (caption length, hashtag warning threshold, image present, schedule BRT->UTC) -> upsert `social_posts(provider='instagram')` as draft with image asset reference. Independent from FB draft.
-2. **Approve (site-first):** Job status becomes published/approved on site and commits. Then social registration runs best-effort per provider. FB success/failure must not block IG registration; IG failure must not block FB or site.
-3. **Worker publish (IG):** Claim due `social_posts` row with lock -> resolve connected account + decrypted Page token + `ig_user_id` -> ensure image public URL reachable/valid -> create IG media container -> poll container status -> publish container -> fetch/store permalink/external id -> mark published. Any ambiguous external state becomes `ambiguous`/no auto-retry per existing safety pattern.
-4. **Token/permission failure:** Verification/OAuth marks account `needs_reconnect`; IG publish preflight fails final with safe reconnect message. No token exposure in logs or UI.
+**Readiness rule (recommendation, to make explicit in plan):**
+- **Facebook ready:** `SocialAccount.provider=='facebook' AND status=='connected'` (active connected account exists). If not connected, prefill draft with `publish_enabled=False`.
+- **Instagram ready:** connected FB account exists and `ig_readiness_state=='ready'` (and `ig_user_id` present). If missing/not ready, prefill draft with `publish_enabled=False`.
+- **Draft kept:** always create draft text if generation succeeds; never delete draft because platform is not ready. If generation fails for one platform, log and continue other platform.
+
+**“Criar vaga revisada” ambiguity:** codebase currently creates jobs only through extraction (`/admin/extract`) into `pending`/`needs_review`. There is no admin “create job” endpoint. The safest integration is to hook extraction creation; if product also means another creation/review path, add the same helper to that path once identified. I recommend confirming this term during planning, but architecturally centralize prefill in one helper so any create/review entrypoint can call it.
+
+### 4) Salary Default “A combinar”
+
+```
+New extraction candidate
+    ↓
+extractor._process_row / normalization
+    salary empty/null -> "A combinar"
+    ↓
+bulk_create_pending -> Job.salary persisted
+
+Admin edit/save/review (PUT /admin/jobs/{id})
+    ↓
+JobUpdate validation/coercion
+    salary missing/blank -> "A combinar" (or reject blank then coerce; choose one consistent rule)
+    ↓
+update_job -> commit
+
+Frontend EditJobDialog
+    ↓
+form submit maps blank salary -> "A combinar" (UI consistency)
+    ↓
+PUT payload
+```
+
+**Integration points:**
+- `backend/app/services/extraction/extractor.py`: **MODIFY**. In minor field handling, after grounding/clipping, if `salary` is `None` or blank, set `"A combinar"`. This covers new extraction only.
+- `backend/app/api/v1/extract.py`: **USE/MODIFY**. If normalization happens only in extractor, no change; otherwise ensure row payload gets default.
+- `backend/app/schemas/job.py`: **MODIFY**. `JobUpdate.salary` currently accepts `None`; requirement says absent/missing filled on edit/save/review. Add validator/coercion: blank/None -> `"A combinar"` for updates where salary field is present? Need product-consistent behavior for omitted field (`exclude_unset`). Recommendation: if `salary` is provided as empty/null, coerce to `"A combinar"`; if omitted, leave unchanged. This avoids surprising overwrites.
+- `frontend/app/admin/review/EditJobDialog.tsx`: **MODIFY**. Initial form and submit: `salary: job?.salary ?? "A combinar"` or keep empty but submit `"A combinar"` when blank. Also placeholder already says “A combinar”; make behavior explicit.
+- `backend/app/models/job.py` / DB: **NO MIGRATION**. Column is nullable `String(80)`; storing `"A combinar"` fits. No backfill.
+- `frontend` display components (`JobCard.tsx`, `JobDetailDialog.tsx`): **VERIFY/NO CHANGE**. They already handle salary text; “A combinar” will display naturally.
+
+**Edge cases:**
+- Salary over 80 chars is already clipped by extractor; `"A combinar"` is safe.
+- Do not backfill existing jobs. Admin reads should show existing null/empty as-is unless touched by edit/save path? Requirement states no backfill; editing a job without changing salary should not silently rewrite unless save payload includes salary - be careful with `exclude_unset`.
 
 ## Scaling Considerations
 
 | Scale | Architecture Adjustments |
 |-------|--------------------------|
-| 0-1k jobs/month (current) | Current in-process cron endpoint + DB claim/lock is sufficient. Single admin, single IG account. Keep simple. |
-| 1k-10k jobs/month | Add provider-aware batch limits, observability metrics, and object storage/CDN for media. Ensure worker interval handles due posts within SLA. |
-| 10k+ jobs/month | Move media to dedicated object storage/CDN, split worker execution per provider/queue, add explicit job queue and dead-letter/reconciliation tooling. Likely overkill now. |
+| 0-1k users | Current monolith + single admin is fine. Draft prefill on extraction is synchronous best-effort; acceptable at 100-500 jobs/month. |
+| 1k-100k users | If extraction volume grows, move draft prefill to background task/queue; keep extraction response fast. |
+| 100k+ users | Not relevant for this product shape; social publishing already has worker pipeline. |
 
 ### Scaling Priorities
 
-1. **First bottleneck:** Public image hosting reliability/latency for Meta fetches. Fix by using durable object storage + stable HTTPS URLs and cache headers.
-2. **Second bottleneck:** Worker throughput and Meta rate limits. Fix by per-provider rate limiting, backoff honoring `Retry-After`/error codes, and bounded batch sizes.
+1. **First bottleneck:** Synchronous draft generation during extraction (LLM call for FB). Mitigation: generate IG template locally, use FB template fallback or background job; never block primary job save.
+2. **Second bottleneck:** City whitelist duplication causing regressions. Mitigation: single canonical table + tests covering extraction/public/admin/intent/frontend.
 
 ## Anti-Patterns
 
-### Anti-Pattern 1: Coupling FB and IG into one publish transaction/outcome
+### Anti-Pattern 1: Updating City Whitelist in Only One Layer
 
-**What people do:** Approve/register/publish FB and IG as one unit; one failure marks both failed.
-**Why it's wrong:** Violates milestone requirement and creates operational confusion/retries/duplicates.
-**Do this instead:** Separate `social_posts` rows per provider, separate registration outcomes, separate claim/process cycles/logs, and independent retry actions.
+**What people do:** Change `frontend/lib/cities.ts` or `services/cities.py` but forget `extractor.py`, intent mapper, or public guidance strings.
+**Why it's wrong:** Jobs get extracted as `needs_review`/discarded unexpectedly, chat-search signals wrong limitations, UI shows stale options, tests become inconsistent.
+**Do this instead:** Update all whitelist adapters in one change, add/adjust tests for extraction normalization, public filter, admin filter, frontend options, and intent mapping.
 
-### Anti-Pattern 2: Storing or exposing Meta tokens in image/public flows
+### Anti-Pattern 2: Making Draft Prefill Authoritative
 
-**What people do:** Reuse private Meta/CDN URLs requiring auth, or log raw Graph responses containing sensitive data.
-**Why it's wrong:** Meta cannot fetch protected images; logs may leak secrets.
-**Do this instead:** Public image endpoint/object URL with no auth; sanitize logs/errors; keep token decryption in-memory only inside pipeline.
+**What people do:** Create social drafts inside the same transaction as extraction and let draft errors abort job creation.
+**Why it's wrong:** A transient Groq/DB/readiness issue would block the core admin workflow (extract/review jobs).
+**Do this instead:** Commit jobs first, prefill drafts best-effort in isolated transaction/error handling.
 
-### Anti-Pattern 3: Treating IG container creation as immediately publishable
+### Anti-Pattern 3: Backfilling Salary or Overwriting Untouched Fields
 
-**What people do:** Create container and immediately call publish without checking container status.
-**Why it's wrong:** IG media containers may be in progress; premature publish causes failures or ambiguous states.
-**Do this instead:** Poll container status with bounded timeout/backoff; persist `external_container_id`; on timeout, classify as transient/ambiguous according to safety rules.
+**What people do:** Mass update existing jobs to “A combinar”, or force salary default on every update regardless of whether the field was submitted.
+**Why it's wrong:** Violates explicit “sem backfill em vagas existentes”; can corrupt historical/admin intent on partial updates.
+**Do this instead:** Apply default only on new extraction and on explicit edit/save/review write paths where salary is missing/blank in submitted data.
 
-### Anti-Pattern 4: Ephemeral local image URLs on Render
+### Anti-Pattern 4: Deleting Jobs by Ad-Hoc Script Without FK Awareness
 
-**What people do:** Save generated image to local `/tmp` or instance disk and send that URL to Meta.
-**Why it's wrong:** Render instances can restart; file disappears; Meta fetch fails later/retries break.
-**Do this instead:** Persist image bytes in durable storage (object storage preferred; DB blob acceptable for small scale) and serve via stable public URL.
+**What people do:** Manually delete rows in production DB without checking cascades/related records.
+**Why it's wrong:** Can leave orphans or fail on FK constraints depending on schema.
+**Do this instead:** Use Alembic data migration; rely on existing `ON DELETE CASCADE` from `social_posts.job_id`; verify other FKs to `jobs.id` before shipping.
 
 ## Integration Points
 
@@ -294,218 +346,105 @@ GET  /api/v1/public/media/{asset_token}.jpg   -> public image bytes for Meta/bro
 
 | Service | Integration Pattern | Notes |
 |---------|---------------------|-------|
-| Meta OAuth / Graph API | Server-side OAuth + Graph calls via `httpx` | Extend scopes for Instagram Content Publishing; confirm current required permissions in Meta docs before implementation. Reuse encrypted Page token; resolve/store `ig-user-id`. |
-| Instagram Graph Content Publishing | Two-step async: create container, poll status, publish | Requires publicly fetchable `image_url`. Handle rate limits, media processing states, and ambiguous publish outcomes conservatively. |
-| Meta image fetcher | Outbound fetch from Meta to our public media URL | URL must be HTTPS/public/no auth/no IP allowlist assumptions. Return correct `Content-Type`, `Content-Length`, cache headers; avoid redirects that break Meta fetch if possible. |
-| Groq LLM | Caption draft generation (admin-only) | Reuse existing pattern with IG-specific prompt/policy and fallback template. Never send secrets; keep fallback deterministic. |
+| Groq LLM | Existing async client via `generate_draft_for_job` / extraction | Prefill should tolerate failure and use FB template fallback; IG draft is deterministic, no Groq call. |
+| Meta Graph | Existing readiness verification | Do not call Graph during extraction prefill; use persisted `SocialAccount.ig_readiness_state` / connection status. |
+| Neon Postgres | SQLAlchemy async + Alembic | City cleanup is a data migration; be mindful of transaction size (small at 100-500 jobs/month). |
 
 ### Internal Boundaries
 
 | Boundary | Communication | Notes |
 |----------|---------------|-------|
-| `admin.py` ↔ `crud.social_posts` | Direct async calls | Add provider parameter/default carefully; preserve FB callers. |
-| `admin.py` ↔ `publish_pipeline.py` | Direct call / BackgroundTasks | Approve enqueues due posts; worker endpoint runs cycle. Both must become provider-aware. |
-| `publish_pipeline.py` ↔ `InstagramPublisher` | In-process adapter call | Publisher returns `PublishResult`; pipeline owns DB transitions/logging/retry decisions. |
-| `meta_oauth.py` ↔ `social_accounts` persistence | Direct CRUD/model updates | Store/revalidate IG user id and connection readiness alongside FB Page connection. |
-| `Review UI` ↔ `admin social endpoints` | HTTP JSON (Bearer admin) | Per-provider draft/status/retry. Keep backward-compatible FB behavior during migration. |
-| `Public media endpoint` ↔ `media storage` | Direct read by asset token/id | No admin auth. Must enforce safe path/token lookup and only serve intended media type. |
+| `extract.py` ↔ `crud/jobs.py` | Direct call | `bulk_create_pending` returns jobs; capture return value. |
+| `extract.py` ↔ `social draft prefill` | Direct service call after commit | Best-effort, isolated error handling. |
+| `cities.py` ↔ `extractor.py` | Shared domain rule | Avoid drift; add tests that assert same canonical set. |
+| `cities.py` ↔ `frontend/lib/cities.ts` | Contract by convention | No shared runtime type; cover with tests/fixtures and keep names/slugs aligned. |
+| `EditJobDialog.tsx` ↔ admin social endpoints | Existing REST (`/admin/jobs/{id}/.../social-post*`) | Prefilled drafts should appear as existing drafts; UI must respect `publish_enabled` and readiness messaging. |
+| `JobUpdate schema` ↔ admin PUT | Pydantic validation | Salary default must align with DB constraints and frontend payload shape. |
 
-## Suggested Build Order
+## Suggested Build Order (Dependencies First)
 
-Dependencies drive this order. Each step should preserve FB behavior.
+1. **City canonical source + adapters (backend)**
+   - Modify `backend/app/services/cities.py`.
+   - Update `backend/app/services/extraction/extractor.py` to align with new whitelist.
+   - Update `backend/app/api/v1/public.py` chat guidance and any intent whitelist constants.
+   - Update/extend tests for city normalization and rejection.
+   - *Why first:* city rules affect extraction, review, public filters, and cleanup target set.
 
-1. **Schema/model groundwork (foundation)** — **MODIFY/NEW**
-   - Add IG identity to `social_accounts` (nullable `ig_user_id`, optional `ig_username`).
-   - Add IG publish fields to `social_posts` (`permalink`, `external_container_id`, image/media reference; decide whether to reuse `text` as caption).
-   - Add `social_media_assets` table/model if image persistence is DB/object-reference backed.
-   - Alembic migration(s), model/schema updates, CRUD read/write support.
-   - *Why first:* every other IG flow needs durable IDs/media references.
+2. **Data cleanup migration**
+   - Add Alembic data migration deleting jobs outside the new whitelist.
+   - Verify FK cascades (`social_posts`, logs, media assets) before finalizing.
+   - *Depends on:* agreed canonical city values from step 1.
 
-2. **Meta connection readiness for Instagram** — **MODIFY**
-   - Extend OAuth scopes/config and callback/status handling.
-   - Resolve `instagram_business_account` from selected Page and persist `ig_user_id`.
-   - Update `/admin/integracoes` status UI to show IG ready/not ready/reconnect.
-   - *Depends on:* schema fields for IG identity.
+3. **Salary default on write paths**
+   - Modify extractor to default missing salary to `"A combinar"` on new extraction.
+   - Modify `JobUpdate`/admin edit-save path to coerce blank/null salary on explicit submit.
+   - Adjust frontend `EditJobDialog` submit/default display.
+   - *Depends on:* none strongly, but easy to land before draft prefill because extraction is touched in step 5.
 
-3. **Public image asset service + serving** — **NEW**
-   - Define image origin strategy interface (generated card now; upload/logo later if chosen).
-   - Implement deterministic fallback card generator (1080x1080 or 1080x1350 JPEG) and storage.
-   - Expose public media URL endpoint; validate Meta-fetchability constraints (HTTPS/public/content-type).
-   - *Depends on:* storage decision; can run parallel to publisher once schema exists.
+4. **Admin back-to-panel button (frontend)**
+   - Add shared `AdminBackToPanelLink` component.
+   - Insert into 4 admin pages.
+   - *Depends on:* none; isolated UI change.
 
-4. **Instagram draft/caption API and review UI** — **MODIFY/NEW**
-   - Provider-aware draft endpoints (`provider=instagram`) or parallel routes.
-   - Caption generation with IG rules: 2200 chars, >30 hashtags warning, CTA "link na bio" style (links not clickable), no contacts/company leakage by existing policy defaults.
-   - Review dialog: IG section alongside FB with independent toggle, preview, save/regenerate/schedule.
-   - *Depends on:* image asset service for preview/required image; schema for draft fields.
+5. **Social draft prefill on extraction/job review creation**
+   - Add best-effort prefill helper/service using existing generators and readiness snapshot.
+   - Hook into `extract.py` after primary commit.
+   - Confirm/implement “criar vaga revisada” trigger if it maps to another concrete path; centralize helper.
+   - *Depends on:* step 3 not strictly required, but better to prefill with normalized salary/city already settled.
 
-5. **Approve/register integration for IG (site-first, independent)** — **MODIFY**
-   - On approve, register/schedule IG draft independently of FB outcome.
-   - Return per-provider outcomes in approve response; UI toast/status handles partial success.
-   - *Depends on:* IG draft persistence and provider-aware CRUD.
+6. **Readiness-aware disabled/tag UX for prefilled drafts**
+   - Update `EditJobDialog.tsx` (and possibly social posts/admin status views) to show “desabilitado por prontidão / plataforma não pronta” tag when draft exists but `publish_enabled` is false due readiness.
+   - Ensure toggle/save behavior does not silently enable unready platforms without validation.
+   - *Depends on:* step 5 draft creation semantics.
 
-6. **InstagramPublisher + provider-aware worker pipeline** — **MODIFY/NEW**
-   - Implement IG container create/poll/publish with idempotency guards.
-   - Refactor `publish_pipeline.py` to dispatch by provider, preserving FB path.
-   - Worker endpoint processes both providers or accepts provider filter; cron remains safe/idempotent.
-   - Add retry semantics for IG (no auto-retry on ambiguous; manual retry allowed when safe).
-   - *Depends on:* account IG id, image public URL, draft registration.
+7. **Test sweep and fixture updates**
+   - Update backend/frontend tests that hardcode old cities (`São Paulo`, `Rio de Janeiro`, `Belo Horizonte`, `Remoto`).
+   - Add tests for: extraction salary default, edit/save salary default, draft prefill on extraction, prefill disabled when platform not ready, city cleanup migration behavior (where feasible).
 
-7. **Observability, hardening, and tests** — **MODIFY/NEW**
-   - Unit tests for caption policy, image URL builder/storage, IG publisher parsing/polling, pipeline idempotency/retries.
-   - Integration tests for approve/register/site-first independence and worker cycles.
-   - Manual Meta checklist doc update (permissions, IG business account linkage, image fetchability, rate-limit behavior).
-   - *Depends on:* all prior steps.
+## Modified vs New Summary
 
-## Data/Schema Impacts (Explicit)
+| Type | Path | Purpose |
+|------|------|---------|
+| NEW | `frontend/components/admin/AdminBackToPanelLink.tsx` (recommended) | Shared admin back button |
+| NEW | `backend/alembic/versions/*_cleanup_jobs_outside_city_whitelist.py` | Delete existing jobs outside new whitelist |
+| NEW | `backend/app/services/social/draft_prefill.py` (recommended name) | Best-effort FB/IG draft prefill helper |
+| MOD | `frontend/app/admin/paste/page.tsx` | Back button |
+| MOD | `frontend/app/admin/review/page.tsx` | Back button |
+| MOD | `frontend/app/admin/social-posts/page.tsx` | Back button |
+| MOD | `frontend/app/admin/integracoes/page.tsx` | Back button |
+| MOD | `backend/app/services/cities.py` | New 4-city whitelist |
+| MOD | `backend/app/services/extraction/extractor.py` | City whitelist alignment + salary default |
+| MOD | `backend/app/api/v1/extract.py` | Draft prefill hook after commit |
+| MOD | `backend/app/api/v1/admin.py` | Write-path salary normalization / readiness-aware draft behavior as needed |
+| MOD | `backend/app/schemas/job.py` | Salary default/coercion on edit/save |
+| MOD | `frontend/app/admin/review/EditJobDialog.tsx` | Salary default + readiness-disabled tag/UX |
+| MOD | `frontend/lib/cities.ts` | Frontend whitelist/options/aliases |
+| MOD | `backend/app/api/v1/public.py` | Chat guidance city names |
+| MOD | `backend/app/services/intent/*` and many tests | Remove old city assumptions |
+| VERIFY | `backend/app/models/social_post.py`, `crud/social_posts.py` | `publish_enabled` already supports disabled draft; no schema change expected |
+| VERIFY | `backend/app/models/job.py` | No salary backfill/schema change; `String(80)` already fits `A combinar` |
 
-### `social_accounts` — **MODIFY**
+## Confidence Assessment
 
-| Change | Type | Purpose |
-|--------|------|---------|
-| `ig_user_id` | `String(64)`, nullable, indexed optional | Instagram Business/Creator account ID resolved from linked FB Page; required for IG publishing. |
-| `ig_username` | `String(255)`, nullable | Admin/operator visibility; optional. |
-| `ig_connection_status` or derive from fields | nullable enum/string or computed | Optional; can derive "IG ready" from `status == connected` + `ig_user_id is not null`. Prefer derived first to avoid state drift. |
+| Area | Confidence | Notes |
+|------|------------|-------|
+| Admin back button integration | HIGH | Inspected all 4 target admin pages and layout; no existing back-to-panel link. |
+| City whitelist touch points | HIGH | Confirmed canonical backend module, extractor duplicate table, frontend city module, public guidance, and widespread tests. |
+| Cleanup via Alembic migration | HIGH | `social_posts.job_id` cascades on delete; migration is simplest reproducible path. Still verify other FKs before implementation. |
+| Draft prefill hook point | MEDIUM-HIGH | Extraction hook is clear (`extract.py` + `bulk_create_pending` return value). “Criar vaga revisada” trigger needs product confirmation because no separate job-create endpoint exists. |
+| Readiness-aware disabling | HIGH | `SocialPost.publish_enabled` and IG/FB readiness models already exist; UI has IG readiness patterns in review/integrations. |
+| Salary defaulting | HIGH | Extraction and edit/save paths identified; no schema migration needed. |
 
-**Note:** Keep one social account row for the Facebook Page connection if token is shared. Do not create a separate account row with duplicated token unless product later supports multiple IG accounts.
+## Gaps / Open Questions for Planning
 
-### `social_posts` — **MODIFY**
-
-| Change | Type | Purpose |
-|--------|------|---------|
-| `permalink` | `String(512)`, nullable | Persist IG permalink (and optionally FB permalink later) for admin visibility. |
-| `external_container_id` | `String(255)`, nullable | IG container creation id for idempotency/debug/reconciliation. |
-| `media_asset_id` | `UUID`, FK `social_media_assets.id`, nullable | Required for IG before scheduling/publish; null for FB. |
-| `media_url` (optional denorm) | `Text`, nullable | Snapshot of public URL used at publish time; useful for audit/debug. Prefer asset relation as source of truth. |
-| `provider` check/usage | existing string | Add `'instagram'` as supported provider. Consider app-level enum/validation; DB enum migration only if needed. |
-
-**No change:** unique `(job_id, provider)` remains correct and enforces independence. Status enum remains shared.
-
-### `social_post_logs` — **REUSE / minor MODIFY**
-
-| Change | Type | Purpose |
-|--------|------|---------|
-| `step` or richer `response_summary` | optional `String(32)` / use existing text | Distinguish `container_create`, `container_status`, `publish` in IG flow. Can start by encoding in `response_summary`. |
-
-### `social_media_assets` — **NEW (recommended)**
-
-| Field | Type | Purpose |
-|-------|------|---------|
-| `id` | UUID PK | Asset identity |
-| `job_id` | UUID FK jobs.id nullable/on delete set null or cascade policy | Traceability; asset may be reused/regenerated. |
-| `provider_target` | String(32) | `instagram` (future-proof) |
-| `kind` | String(32) | `generated_card`, `uploaded`, `company_logo`, `external_url_snapshot` |
-| `source_url` | Text nullable | Original logo/image URL if applicable; never trusted for Meta fetch directly unless copied/stabilized. |
-| `storage_key` / `file_path` | Text | Internal storage location |
-| `public_token` or `public_path` | String/Text unique | Stable public serving key; opaque recommended. |
-| `mime_type` | String(64) | Expect `image/jpeg` for IG v1.5. |
-| `width`, `height` | Integer | Validation/audit. |
-| `created_at` | timestamptz | Audit |
-
-**Storage note:** If durable object storage is not available in current infra, DB `bytea` can work at small scale but increases DB size/backup cost. For 100-500 jobs/month, JPEG card storage is likely manageable; still document the tradeoff.
-
-## Public Image URL Serving (Critical)
-
-Instagram Graph API container creation requires an image URL Meta can fetch. This is a hard architectural constraint.
-
-**Requirements:**
-- Public HTTPS URL in production (no admin auth, no Turnstile, no cookies).
-- Stable for long enough for container creation/publish/retries; preferably permanent for audit.
-- Correct `Content-Type: image/jpeg` (or supported format), reasonable cache headers.
-- No token leakage in URL query params except opaque asset token.
-- Avoid ephemeral Render local disk unless persistent disk is mounted.
-
-**Recommended serving options:**
-
-| Option | Pros | Cons | Recommendation |
-|--------|------|------|----------------|
-| FastAPI public endpoint backed by durable object storage (S3/R2/Supabase/etc.) | Durable, scalable, clean URLs | New infra dependency/credentials | **Best medium-term** if easy to provision |
-| FastAPI public endpoint backed by Postgres `bytea` | No new infra; durable with DB | DB bloat; larger responses from app server | **Acceptable MVP** at current volume |
-| FastAPI static files on Render disk | Simple | Ephemeral on many setups; risky after deploy/restart | **Avoid** unless persistent disk confirmed |
-| Direct external logo URL | No storage | Often not publicly fetchable/unstable/CORS irrelevant but Meta fetch may fail; format/size unknown | **Do not use directly**; snapshot/copy instead |
-
-**Design rule:** Persist an internal asset and expose a canonical app URL like `https://<backend>/api/v1/public/media/ig/<opaque>.jpg`. Meta gets that canonical URL. The canonical URL resolves to durable storage.
-
-## Idempotency / Retry Boundaries Per Provider
-
-### Shared rules (keep)
-- Unique social post per `(job_id, provider)`.
-- Claim before publish (`scheduled/failed` -> `publishing`) via DB lock/atomic update.
-- If already `published` or has `external_post_id`, return idempotent no-op.
-- Ambiguous outcomes: mark failed with no auto-retry and clear operator message.
-
-### Facebook (existing)
-- Single Graph call `POST /{page-id}/feed`.
-- Ambiguity mainly from timeout/uncertain response. Current behavior: no auto-retry on ambiguous.
-
-### Instagram (new)
-- Multi-step boundary:
-  1. **Create container** - returns `creation_id/container_id`. Persist it immediately on success.
-  2. **Poll container status** - `status_code` may be `IN_PROGRESS`, `FINISHED`, `ERROR`, `EXPIRED`. Bounded polling inside worker attempt.
-  3. **Publish container** - returns media id. Persist `external_post_id`.
-  4. **Fetch permalink** - optional post-publish enrichment; failure should not flip published to failed.
-
-**Idempotency keys/state:**
-- If `external_post_id` exists: published, no-op.
-- If `external_container_id` exists but no `external_post_id`: resume at poll/publish, do **not** create another container unless Meta indicates container invalid/expired and safe to recreate.
-- If no container/media id and request timed out before confirmed response: treat as ambiguous (safe default), require reconciliation/manual retry only with explicit check.
-
-**Retry classification:**
-- `transient`: 429, 5xx, network timeout before confirmed create, container `IN_PROGRESS` beyond short poll window (retry later), temporary fetch issues.
-- `permanent`: invalid image URL, permissions missing, unsupported media, bad caption format/length, account not IG business/creator, missing `ig_user_id`.
-- `ambiguous`: publish call timeout/uncertain response after container ready; create/publish response indeterminate. No auto-retry.
-
-## Integration Points: New vs Modified
-
-| Area | File/Component | Status | Change |
-|------|----------------|--------|--------|
-| DB schema | `backend/alembic/versions/0004_social_foundation.py` | **EXISTING** | No edit; add new migration(s). |
-| DB schema | `backend/alembic/versions/0006_instagram_social.py` (name TBD) | **NEW** | Add IG account fields, social post IG fields, media asset table/indexes. |
-| Model | `backend/app/models/social_account.py` | **MODIFY** | Add `ig_user_id`, optional `ig_username`. |
-| Model | `backend/app/models/social_post.py` | **MODIFY** | Add `permalink`, `external_container_id`, `media_asset_id`/media fields. |
-| Model | `backend/app/models/social_media_asset.py` | **NEW** | Public media asset metadata/storage reference. |
-| Model exports | `backend/app/models/__init__.py` | **MODIFY** | Export new model if project pattern requires. |
-| CRUD | `backend/app/crud/social_accounts.py` | **MODIFY** | Helpers for IG-ready connected account lookup. |
-| CRUD | `backend/app/crud/social_posts.py` | **MODIFY** | Provider-aware queries/status/retry rules; include permalink/media in status item. |
-| CRUD | `backend/app/crud/social_media.py` | **NEW** | Create/get asset by token/job. |
-| Schemas | `backend/app/schemas/social_posts.py` | **MODIFY** | Provider-aware request/response, caption limits/warnings, image fields, permalink. |
-| Schemas | `backend/app/schemas/social_integrations.py` | **MODIFY** | IG readiness/status fields (`ig_user_id`, `instagram_ready`, permission warnings). |
-| API | `backend/app/api/v1/admin.py` | **MODIFY** | Provider-aware social draft/status/retry; approve registers FB+IG independently; worker handles both. |
-| API | `backend/app/api/v1/public.py` | **MODIFY** | Public media serving endpoint for IG image fetch. Ensure no auth and safe content-type. |
-| API | `backend/app/api/v1/integrations.py` | **MODIFY** | Expose IG readiness in status/verify responses. |
-| Service | `backend/app/services/social/types.py` | **MODIFY** | Extend payload/result for image/container/permalink while keeping FB compatible. |
-| Service | `backend/app/services/social/facebook.py` | **REUSE/MINOR** | Adapt only if shared types change. |
-| Service | `backend/app/services/social/instagram.py` | **NEW** | IG publisher. |
-| Service | `backend/app/services/social/publish_pipeline.py` | **MODIFY** | Major refactor for provider dispatch and IG flow; preserve FB idempotency semantics. |
-| Service | `backend/app/services/social/post_generation.py` | **MODIFY** | FB/IG caption generation split or parameterized policy. |
-| Service | `backend/app/services/social/meta_oauth.py` | **MODIFY** | Scopes, ig-user-id resolution, verification. |
-| Service | `backend/app/services/social/image_assets.py` | **NEW** | Image validation/generation/normalization. |
-| Service | `backend/app/services/social/media_storage.py` | **NEW** | Durable storage/read/write abstraction. |
-| Config | `backend/app/core/config.py` | **MODIFY** | IG/media settings (max caption? not needed; storage path/bucket/public base URL/feature flags). |
-| Frontend API | `frontend/lib/api.ts` | **MODIFY** | Add provider-aware social types/functions. |
-| Frontend review | `frontend/app/admin/review/EditJobDialog.tsx` | **MODIFY** | Add IG section with independent state; image preview/upload/generate controls depending on decision. |
-| Frontend review | `frontend/app/admin/review/ReviewQueue.tsx` | **MODIFY** | Per-provider status badges and approve outcome messaging. |
-| Frontend integrations | `frontend/app/admin/integracoes/IntegrationsClient.tsx` | **MODIFY** | IG readiness/reconnect messaging. |
-| Docs/tests | `docs/META-INTEGRATION-TESTING.md`, backend/frontend tests | **MODIFY/NEW** | Add IG checklist and mocks. |
-
-## Risks and Open Decisions
-
-| Risk / Decision | Impact | Architectural Guidance |
-|-----------------|--------|------------------------|
-| **Image origin decision open** (logo/card/upload) | Affects schema, UI, storage, validation | Implement `ImageAssetSource` strategy interface now; v1.5 can ship generated card fallback first, but schema should support `kind/source_url`. |
-| **Image storage durability on Render** | Meta fetch failures, broken retries/audit | Do not rely on ephemeral disk. Prefer object storage or DB-backed bytes. Make storage backend swappable. |
-| **Meta permissions/App Review** | OAuth/connect/publish blocked in live mode | Add scope/config plumbing, but gate rollout on confirmed current Meta permissions and review requirements. Document manual checklist. |
-| **IG container async processing** | Worker may time out or publish too early | Bounded poll with backoff; persist container id; classify long `IN_PROGRESS` as transient retry. |
-| **Rate/daily limits** | Failed publishes, noisy retries | Parse Graph error codes/subcodes; treat as transient with delayed retry when safe; expose clear admin error. Do not blind-retry. |
-| **Token expiration / missing IG permission** | Publish failures after prior success | Reuse existing `needs_reconnect` pattern. Verification should check both FB page token validity and IG account resolvability. |
-| **Provider-coupled pipeline refactor** | FB regression risk | Characterize FB behavior with existing tests first; refactor behind provider dispatch with minimal behavior change. |
+1. **“Criar vaga revisada” exact trigger:** extraction is clear; confirm whether any other job-creation/review transition must prefill drafts.
+2. **FB not-ready indicator location:** IG has a dedicated section in review dialog; FB section may need an explicit “não pronto/desabilitado” tag to satisfy “tag/indicador quando não pronto” for both platforms.
+3. **Prefill on extraction uses LLM for FB draft?** `generate_draft_for_job` may call Groq; for bulk extraction this adds latency/cost. Prefer template fallback or background prefill if latency matters; requirement states prefill, not LLM quality.
+4. **City cleanup scope beyond `jobs`:** confirm whether `city` appears in other persisted artifacts needing cleanup/mapping (e.g. logs, snapshots) — jobs table is the primary source.
 
 ## Sources
 
-- Direct codebase inspection (HIGH): `backend/app/models/social_*.py`, `backend/app/services/social/*.py`, `backend/app/crud/social_posts.py`, `backend/app/crud/social_accounts.py`, `backend/app/api/v1/admin.py`, `backend/app/api/v1/integrations.py`, `backend/app/schemas/social_*.py`, `backend/app/core/config.py`, `backend/alembic/versions/0004_social_foundation.py`, `frontend/lib/api.ts`, `frontend/app/admin/review/*`, `frontend/app/admin/integracoes/IntegrationsClient.tsx`, `docs/META-INTEGRATION-TESTING.md`.
-- Project context (HIGH): `.planning/PROJECT.md`, `.planning/STATE.md`, `.planning/ROADMAP.md`.
-- Instagram Graph API Content Publishing behavior (MEDIUM, training knowledge; verify before implementation): two-step container+publish, image URL must be publicly accessible, container status polling may be required, business/creator account linked to Facebook Page, permissions/rate limits subject to Meta current docs. **Verification required against current Meta developer docs during implementation.**
-
----
-*Architecture research for: EmpregaNoix v1.5 Instagram publishing integration*
-*Researched: 2026-11-23*
+- Project context: `.planning/PROJECT.md`, `.planning/STATE.md`
+- Template: `C:/Users/AndreC/.claude/get-shit-done/templates/research-project/ARCHITECTURE.md`
+- Backend: `backend/app/services/cities.py`, `backend/app/services/extraction/extractor.py`, `backend/app/api/v1/extract.py`, `backend/app/api/v1/admin.py`, `backend/app/api/v1/public.py`, `backend/app/crud/jobs.py`, `backend/app/crud/social_posts.py`, `backend/app/schemas/job.py`, `backend/app/models/job.py`, `backend/app/models/social_post.py`, `backend/app/services/social/post_generation.py`, `backend/app/services/social/instagram_readiness.py`, `backend/app/schemas/social_integrations.py`
+- Frontend: `frontend/app/admin/page.tsx`, `frontend/app/admin/paste/page.tsx`, `frontend/app/admin/review/page.tsx`, `frontend/app/admin/social-posts/page.tsx`, `frontend/app/admin/integracoes/page.tsx`, `frontend/app/admin/layout.tsx`, `frontend/app/admin/review/EditJobDialog.tsx`, `frontend/lib/cities.ts`

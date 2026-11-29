@@ -1,190 +1,192 @@
 # Pitfalls Research
 
-**Domain:** Adding Instagram Graph API Content Publishing to an existing Facebook Pages publishing system (EmpregaNoix v1.5)
-**Researched:** 2026-11-23
-**Confidence:** HIGH for official Meta API behavior/limits (verified against Meta docs fetched 2026-11-23); MEDIUM for App Review timelines/edge-case policy enforcement; HIGH for codebase integration risks (verified against current backend/frontend social integration code)
+**Domain:** Adding admin UX polish, city whitelist restriction, social draft auto-prefill, and salary default normalization to an existing job board (EmpregaNoix v1.6)
+**Researched:** 2026-11-29
+**Confidence:** HIGH for codebase integration risks (verified against current backend/frontend/admin/social/extraction code); MEDIUM for operational migration execution (depends on chosen deploy/DB workflow); HIGH for UX/regression patterns in this codebase
 
 ## Critical Pitfalls
 
-### Pitfall 1: Treating Instagram as "Facebook with an image"
+### Pitfall 1: Destructive city whitelist cleanup deletes more than jobs
 
 **What goes wrong:**
-The team reuses the existing single-call Facebook publish pattern (`POST /{page_id}/feed`) and assumes Instagram is similar. Instagram Content Publishing is a 2-step async pipeline: create media container (`POST /{ig-user-id}/media`), poll container status (`GET /{ig-container-id}?fields=status_code`) until `FINISHED`, then publish (`POST /{ig-user-id}/media_publish` with `creation_id`). Skipping status checks causes publish attempts on `IN_PROGRESS`/`ERROR`/`EXPIRED` containers and intermittent failures that look random.
+The "simplest path" to remove jobs outside the new whitelist (`Santa Bárbara d'Oeste`, `Americana`, `Sumaré`, `Nova Odessa`) is executed as a raw delete without understanding side effects. In the current schema, `social_posts.job_id` has `ON DELETE CASCADE` (`backend/alembic/versions/0004_social_foundation.py`), and social logs/media-related records hang off social posts/jobs. A naive `DELETE FROM jobs WHERE city NOT IN (...)` can silently remove draft/published/failed social history, audit trails, and operational evidence. In production, this is irreversible unless a backup/export exists.
 
 **Why it happens:**
-The existing `FacebookPublisher.publish()` returns a direct result from one Graph call. Developers naturally extend `SocialPostPayload`/publisher without modeling container lifecycle. The current pipeline marks `publishing` and expects a terminal result in one pass.
+The requirement explicitly allows the simplest removal option, so implementers optimize for speed. The job table looks self-contained, and the admin UI already treats jobs as the primary object. Cascade behavior is easy to miss because it is defined in migrations, not in the ORM model.
 
 **How to avoid:**
-- Model IG publishing as a stateful workflow, not a single HTTP call. Persist `ig_container_id`, `container_status`, `container_created_at`, and publish attempt metadata.
-- Implement container polling with bounded backoff (Meta recommends checking once per minute, no more than 5 minutes; adapt for worker cadence, but keep bounded).
-- Only call `media_publish` when container status is `FINISHED`. Handle `IN_PROGRESS`, `ERROR`, `EXPIRED`, `PUBLISHED` explicitly.
-- Keep Facebook single-step path intact; add an IG-specific publisher/workflow behind the same `SocialPublisher`-style interface or a separate IG pipeline branch. Do not force IG into FB assumptions.
+- Before deleting, run an inventory query in the target environment: count jobs outside whitelist by `status`, city, and whether they have `social_posts`/logs. Save the result in the migration/plan artifact or PR description.
+- Prefer a deliberate admin/scripted SQL path with explicit transaction boundaries and pre/post counts. For Neon/Postgres, take a backup/export or at minimum export affected rows (`COPY`/JSON dump) before deletion.
+- Make the delete criteria explicit and canonical: compare against the **new canonical DB values**, not raw slugs/labels. Include NULL/blank/legacy-city edge cases intentionally.
+- Decide and document cascade acceptance: if deleting jobs should also delete social artifacts, state it; if not, you cannot use simple job delete. The current FK shape means simple job delete *will* cascade.
+- Run deletion after code paths understand the new whitelist, or gate it carefully; otherwise the app may expose old cities briefly or behave inconsistently during rollout.
 
 **Warning signs:**
-- Logs show `9007 / subcode 2207027` "media is not ready for publishing".
-- Posts stuck in `publishing` with no `external_post_id`.
-- Code calls `media_publish` immediately after container creation without reading `status_code`.
-- Tests only mock one successful response for IG publish.
+- Migration/script contains `DELETE FROM jobs` with no pre-count SELECT and no mention of `social_posts`.
+- No environment-specific execution note (local/staging/prod) for a destructive data operation.
+- Post-delete verification only checks job count, not orphan/cascade effects or public/admin behavior.
+- "Simplest path" interpreted as manual ad-hoc SQL in production console with no saved query.
 
 **Phase to address:**
-Phase 1 — IG domain model & publish workflow design (before UI wiring). Verify with integration tests that mock container `IN_PROGRESS -> FINISHED -> PUBLISHED` and error/expiry paths.
+Phase 1 — City whitelist contract & data migration. Verify with a dry-run inventory, backup/export evidence, and post-migration counts showing only allowed cities remain.
 
 ---
 
-### Pitfall 2: Image URL is not publicly fetchable by Meta at publish time
+### Pitfall 2: City whitelist is updated in one layer but not all authoritative sources
 
 **What goes wrong:**
-IG container creation/publishing fails because Meta cURLs `image_url` from its servers. Local/dev URLs, auth-protected URLs, signed URLs that expire before Meta fetches/processes, redirect-to-login pages, `localhost`, private-network addresses, or non-image content-types cause `2207052` ("media could not be fetched"), processing `ERROR`, or silent downstream failures. "Works in my browser" is not sufficient.
+The city whitelist becomes inconsistent across layers. Today the canonical city contract is duplicated: `backend/app/services/cities.py` (`CITY_ALIASES`, `CANONICAL_TO_SLUG`, `ACTIVE_CITY_SLUG_ORDER`), `backend/app/services/extraction/extractor.py` (`ALLOWED_CITIES`, `CITY_MAP`, `normalize_city`), `backend/app/schemas/job.py` (`resolve_city` validation), `frontend/lib/cities.ts` (`CitySlug`, `CITY_OPTIONS`, aliases), admin filter components (`CityChips`/review/public UI assumptions), and tests/fixtures seeded with old SP/RJ/BH/Remoto. A partial update causes bugs like: extraction saves `needs_review` for valid new cities; admin edit rejects valid city; public filter cannot select new city; old city still appears in UI; intent/chat mapping behavior drifts.
 
 **Why it happens:**
-Teams reuse internal admin/upload URLs or generate temporary links. In local dev, backend URLs are not internet-reachable. Signed CDN URLs are generated at review time but expire before delayed/scheduled publish or retry. The existing system has no media hosting requirement for Facebook text/link posts.
+The old whitelist was small and stable, so duplication was tolerable. v1.6 changes the business domain, not just a string list. Developers often update the visible UI constant and miss extraction normalization, schema validation, or tests.
 
 **How to avoid:**
-- Treat image hosting as a first-class contract: public HTTPS URL, no auth/cookie/session, no private IP, resolves to actual media file, correct `Content-Type`.
-- Validate before saving/scheduling: server-side fetch/HEAD check from backend is useful but not sufficient; ensure URL is externally reachable (not just from your server on same network). For local dev, document tunnel/public bucket requirement or provide explicit dev guardrail.
-- Ensure URL lifetime covers: review preview, scheduled time, retry window, and Meta processing delay. If using signed URLs, set TTL >= max(schedule delay + retry window + 24h safety) or regenerate just-in-time at publish.
-- Enforce image constraints early: JPEG only (no MPO/JPS), max 8MB, aspect ratio 4:5 to 1.91:1. Reject/transform before container creation.
-- Store image source metadata (origin: upload/generated/logo), storage key, final public URL, and validation result. Do not store ephemeral signed URL as the only source of truth if regeneration is possible.
+- Create an explicit "city contract change checklist" in the plan: backend canonical service, extractor allowlist/map, job schema validation, public/admin city filters, frontend city constants/helpers, seeds/tests, and any docs/copy that mention old cities.
+- Keep canonical DB value as the source of truth and ensure every layer resolves to it. For new cities, define: canonical label, slug, accepted aliases/typos, and display order.
+- Add parity tests: backend `resolve_city`/extractor normalization and frontend `resolveCitySlugFromText`/`CITY_OPTIONS` should agree for the new allowed set and reject old cities.
+- Update fixtures and golden tests that hardcode São Paulo/Rio/BH/Remoto. Avoid leaving old-city fixtures except explicit migration/regression tests.
+- Search for old city strings/slugs before finishing (`sao-paulo`, `rio-de-janeiro`, `belo-horizonte`, `São Paulo`, `Rio de Janeiro`, `Belo Horizonte`).
 
 **Warning signs:**
-- `error_subcode 2207052` or container status `ERROR`.
-- Image URL contains `localhost`, `127.0.0.1`, private IP, query-signed expiry soon, or admin-auth path.
-- Scheduled posts fail more than immediate posts.
-- Preview works in admin (authenticated) but Meta publish fails.
+- PR changes `frontend/lib/cities.ts` but not `backend/app/services/cities.py` or extractor.
+- New cities work in admin edit but extracted jobs become `needs_review` with "cidade fora do conjunto permitido (D-06)".
+- Public board still renders old city slugs or old filters after deploy.
+- Tests pass only because fixtures were minimally patched; no test covers all four new cities end-to-end.
 
 **Phase to address:**
-Phase 1 — Media contract & storage decision. Phase 2 — Publish pipeline must validate/refresh URL just before container creation.
+Phase 1 — City whitelist contract & data migration. Verify with cross-layer tests for all 4 new cities and explicit rejection/absence of old cities.
 
 ---
 
-### Pitfall 3: Missing/incorrect permissions and IG account linkage assumptions
+### Pitfall 3: New city aliases and accents are under-normalized, causing false `needs_review` or invalid saves
 
 **What goes wrong:**
-Publishing fails with OAuth/permission errors, or works in developer/admin testing but fails for real operational flow. Common causes: missing `instagram_content_publish` / `instagram_basic` / `pages_read_engagement`; app has no Advanced Access/App Review when needed; Instagram account not Business/Creator; IG account not linked to the selected Facebook Page; Page requires PPA; app user lacks required Page task/role; Business Manager role requires `ads_management`/`ads_read` in some cases.
+The new whitelist includes punctuation/accents/casing that are easy to mistype in WhatsApp/Telegram text: `Santa Bárbara d'Oeste` (apostrophe variants, accent, `d Oeste`, `d'oeste`, `Sta Barbara`), `Sumaré`/`Sumare`, `Nova Odessa`, `Americana`. Extraction or admin validation rejects legitimate variants, sending jobs to `needs_review` or blocking admin save. Worse, a sloppy normalization accepts ambiguous strings and stores non-canonical city names that no longer match filters.
 
 **Why it happens:**
-Existing FB integration uses `pages_show_list,pages_manage_posts,pages_read_engagement` (see `meta_oauth.py`). Teams add IG UI but forget to extend OAuth scopes, re-consent flow, and token capability verification. They also assume "connected Facebook Page" implies "publishable Instagram account". Meta's permission names differ across FB Login vs Instagram Login products.
+Current normalization is intentionally small/explicit (`CITY_MAP` in extractor, `CITY_ALIASES` in `cities.py`). New names have more orthographic variation than `SP/RJ/BH/Remoto`. Developers add only the exact pretty name and forget real-world paste input.
 
 **How to avoid:**
-- Use Facebook Login for Business / IG Graph API with Facebook Login consistently with existing system. For this setup, confirm required permissions: `instagram_basic`, `instagram_content_publish`, `pages_read_engagement` (Meta doc, fetched 2026-11-23). If app user role is granted via Business Manager, also assess `ads_management` and `ads_read`.
-- At connect/verify time, fetch and persist IG professional account ID: `GET /{page-id}?fields=instagram_business_account{id,username,name}` (or equivalent). Fail clearly if no linked IG professional account.
-- Add explicit preflight checks in UI and backend: connected FB page, linked IG account, token valid, required permissions/scopes present. Distinguish "not connected", "needs reconnect/consent", "missing IG account linkage", "missing permission".
-- Plan for App Review/Access Level: single-admin own-business use may work in Standard Access; any external app users/tech-provider scenario requires Advanced Access + App Review + Business Verification. Document current assumption in checklist.
-- Handle Page Publishing Authorization (PPA) as an operator-facing warning/blocker; Meta cannot be queried reliably for PPA beforehand per docs — surface actionable guidance when publish fails.
+- Define an explicit alias table for the four cities, including common pt-BR variants: no-accent, no-apostrophe, `d oeste`/`doeste`/`d'oeste`/`d’ oeste`, `sta`/`santa`, case variants. Keep it small and unambiguous.
+- Normalize consistently in all entry points: extraction (`extractor.normalize_city`), admin/public resolve (`services/cities.resolve_city`), and frontend helper (`resolveCitySlugFromText`) if used for UI hints.
+- Preserve the canonical DB label exactly as chosen by product. Do not store slug or partially normalized form in `Job.city`.
+- Add tests with real WhatsApp-style variants and near-misses. Near-misses should not map to a wrong city.
+- Be careful with apostrophe Unicode: input may contain `'`, `’`, or backtick-like chars.
 
 **Warning signs:**
-- OAuth callback succeeds but publish returns 200/10/190/permissions errors.
-- `instagram_business_account` is null for selected Page.
-- Scopes requested in `META_OAUTH_SCOPES` do not include IG publish permissions.
-- Integration works for app developer but not for target admin account/role.
+- Unit tests only cover canonical labels, not aliases/accents/apostrophes.
+- `Santa Bárbara d'Oeste` works when pasted perfectly but fails as `Santa Barbara d Oeste`.
+- Extractor and `resolve_city` disagree for the same string.
+- DB ends up with mixed spellings of the same city.
 
 **Phase to address:**
-Phase 1 — OAuth/permissions/linkage foundation. Include migration/reconnect path for existing connected FB accounts.
+Phase 1 — City whitelist contract & data migration. Verify with normalization tests for canonical, alias, accent/apostrophe variants, and rejection cases.
 
 ---
 
-### Pitfall 4: Duplicate Instagram posts from retries, ambiguous outcomes, or double-submit
+### Pitfall 4: Social draft auto-prefill blocks extraction/review or overwrites admin intent
 
 **What goes wrong:**
-The same job is published twice on Instagram. Causes: retrying after timeout/ambiguous response, worker reprocessing after crash, admin double-click/manual retry on an already-published-but-unrecorded post, or creating a new container when old publish may have succeeded. Unlike FB feed post, IG publish has container lifecycle and ambiguous failure modes.
+Auto-filling Facebook/Instagram drafts on extraction or reviewed-job creation introduces side effects into critical flows. Common failures: extraction becomes slower/fails because FB draft generation calls Groq or requires `SITE_PUBLIC_URL`; a draft is regenerated on every save/open and overwrites admin edits; both providers are treated as one unit so IG-not-ready blocks FB; or drafts are created repeatedly causing noisy updates/conflicts.
 
 **Why it happens:**
-Existing pipeline already knows ambiguous failures (`PublishFailureCategory.ambiguous` -> no auto-retry, manual verification). IG adds more ambiguity: container created but publish response lost; publish returns transient/timeout after Meta accepted; container `PUBLISHED` but local DB not updated. Developers also may "retry" by creating a fresh container+publish, bypassing idempotency.
+The current system has on-demand draft endpoints (`/generate`, `/save`) and approval-time social registration. v1.6 moves draft creation earlier. Teams reuse generation endpoints directly without idempotency/ownership rules. The existing FB draft generator is LLM+fallback and depends on public link config; IG draft is deterministic but has media/readiness/publish-enabled semantics.
 
 **How to avoid:**
-- Preserve and extend existing idempotency invariants: never republish if `external_post_id` exists or status is `published`. This is already in `process_claimed_post` — keep it for IG.
-- Persist container ID immediately after creation. Before creating another container, check existing container status; if `PUBLISHED`, record external media ID and stop.
-- Treat `media_publish` timeout/5xx/unknown as ambiguous until proven otherwise. Do not auto-create new container+publish on ambiguous outcome. Require status reconciliation: check container status and/or query media.
-- Make manual retry endpoint idempotent and guarded: if post has `external_post_id`, return noop. If last failure was ambiguous, force operator confirmation or automated "check remote status" step before enabling publish retry.
-- Add DB/logic uniqueness: one active IG publish record per job/provider (`uq_social_posts_job_provider` exists) — good. Also guard against concurrent workers with claim lock (already exists). Consider unique constraint/index on `external_post_id` per provider where not null.
-- UI: disable publish/retry button while request in flight; render server state after refresh.
+- Make auto-prefill **best-effort and non-blocking**. Job extraction/save/review must succeed even if social draft prefill fails. Log structured warning with `job_id/provider/error_type`, never tokens.
+- Define idempotency: create draft only if missing for `(job_id, provider)` and status is not frozen; never overwrite an existing draft text/schedule unless explicitly regenerated by admin.
+- Separate provider behavior: Facebook and Instagram prefill independently. One provider failure/readiness issue must not prevent the other draft.
+- Respect readiness semantics as product state, not hard generation failure: if platform not ready, still keep draft (if generated) but persist/derive `publish_enabled=false` or disabled/blocked indicator according to v1.6 contract. Do not pretend ready.
+- Avoid LLM latency in synchronous extraction request if possible. Instagram template is cheap/deterministic; Facebook LLM generation may need fallback-only mode, async/background, or generate-on-first-review-open depending on accepted UX/perf tradeoff. Pick one and test it.
+- Add regression tests for existing review/approve flow: Facebook-only, Instagram-only, both, neither, not-ready, already-edited draft.
 
 **Warning signs:**
-- Duplicate posts visible on Instagram for same job.
-- Retry creates a new container when previous container exists.
-- Ambiguous failures converted to auto-retry.
-- No stored `ig_container_id`/publish attempt correlation.
+- Extraction endpoint latency spikes or returns 503/422 because Groq/SITE_PUBLIC_URL failed while creating drafts.
+- Opening review dialog changes draft text unexpectedly.
+- IG disabled/not-ready causes FB draft to disappear or not be created.
+- Duplicate social_posts rows or IntegrityError on `(job_id, provider)`.
+- `publish_enabled` becomes true by default for not-ready platform.
 
 **Phase to address:**
-Phase 2 — Publish pipeline/idempotency. Phase 3 — Admin retry/status UX. Add explicit tests for timeout-after-publish and duplicate-click.
+Phase 3 — Social draft auto-prefill & readiness semantics. Verify with extraction/review flows under FB connected, IG not ready, neither ready, and existing edited draft cases.
 
 ---
 
-### Pitfall 5: Rate limits and daily publish cap handled too late or globally
+### Pitfall 5: Platform readiness is confused with draft existence, causing wrong UI and publish behavior
 
 **What goes wrong:**
-Posts fail with `code 9, subcode 2207042` ("reached maximum number of posts...") or app-level throttling. Batch approve/retry bursts consume the 24h moving-window quota. System retries aggressively, making throttling worse. Admin sees opaque errors and keeps retrying.
+The UI shows a draft as ready/publishable when the platform is not connected/ready, or shows "not ready" and hides/deletes the draft that the admin expects to review. Instagram currently has readiness states (`ready`, `missing_linkage`, `missing_permissions`, `needs_reconnect`, `unknown`) and media/publish validation; Facebook has connection status. Auto-prefill can accidentally set `publish_enabled` incorrectly, or the frontend can infer readiness from draft presence. Result: admin approves expecting social publish but it is skipped/blocked, or cannot edit a valid draft because controls are over-disabled.
 
 **Why it happens:**
-EmpregaNoix is low volume now, so limits feel irrelevant. But moving-window caps, retry bursts, tests, or future growth can hit them. Existing FB pipeline has retry/backoff for transient errors but no IG-specific 24h publish cap awareness.
+Readiness and draft lifecycle are related but different. Existing code computes IG readiness from Meta/account state and validates IG media at approve/generate/save time. A new "auto-filled draft" feature tempts developers to couple "draft created" == "will publish".
 
 **How to avoid:**
-- Query `GET /{ig-user-id}/content_publishing_limit` before publish bursts and/or after 2207042. Expose safe summary in admin diagnostics (no tokens).
-- Treat 2207042 as non-retryable-until-window-moves. Do not schedule immediate exponential retry; mark as blocked/rate-limited with clear next action.
-- Add per-account publish pacing/queueing. For scheduled posts, spread dispatch; for manual bulk actions, serialize or warn.
-- Keep retry backoff jittered and cap attempts (existing `SOCIAL_MAX_ATTEMPTS`/`SOCIAL_RETRY_DELAYS` pattern). Ensure rate-limit errors map to appropriate category — not transient auto-retry storm unless carefully bounded.
-- Log/metric rate-limit events with sanitized fields for observability.
+- Model three independent concepts per provider: **draft content exists**, **provider ready/configured**, **publish enabled for this job/provider**. UI must display all three clearly.
+- For not-ready platforms, keep draft editable (unless frozen by status rules) but disable publish action/toggle with an actionable pt-BR tag/reason. Do not discard draft text.
+- On readiness changes (reconnect, permissions fixed), do not silently flip `publish_enabled` without policy; prefer recomputing suggested state and surfacing action to admin.
+- Reuse existing safe readiness sources: `instagram_readiness.py` and social account status. Do not call Meta directly from draft-render paths in a way that makes UI flaky.
+- Make approve behavior explicit: site-first publish remains independent; social provider with not-ready/disabled draft should be skipped/warned with clear code, never blocking the other provider or site.
 
 **Warning signs:**
-- Spikes of 2207042 in logs.
-- Worker retries every few minutes on daily-limit error.
-- No use of `content_publishing_limit` endpoint.
-- Bulk review approvals trigger many simultaneous IG publishes.
+- `publish_enabled` defaults to true for IG draft when no IG account is linked.
+- Draft disappears after reconnect or readiness refresh.
+- Admin sees "Rascunho pronto" but approve returns skipped/warning due to readiness.
+- Disabled toggle has no reason/tag, so admin cannot tell why.
 
 **Phase to address:**
-Phase 2 — Pipeline error classification/backoff. Phase 3 — Admin status/diagnostics.
+Phase 3 — Social draft auto-prefill & readiness semantics. Verify with UI states for ready/not_connected/missing_permissions/needs_reconnect/unknown and approve outcomes.
 
 ---
 
-### Pitfall 6: Token expiry/revocation breaks publish silently or corruptly
+### Pitfall 6: Salary default "A combinar" is applied in some paths but not others
 
 **What goes wrong:**
-IG publish starts failing after token expiry, password change, permission removal, app deauthorization, or Page role changes. System either keeps retrying uselessly, marks posts as generic permanent failures, or loses clarity about whether reconnect is needed. Because FB and IG share the Meta app/token context in this design, an FB token problem can also block IG.
+New jobs still end up with `salary=null` or blank salary because only one path was changed. Current code has multiple salary write/read paths: extraction schema allows `salary` null; extractor clears ungrounded minor fields and can set `minor["salary"]=None`; `bulk_create_pending` persists `salary=row.get("salary")`; admin `JobUpdate` accepts `salary` nullable and trims no default; frontend `EditJobDialog` sends `salary.trim() || null`; review/create flows may construct payloads differently. If any path misses normalization, the UI/card/social templates show inconsistent "A combinar" behavior, and future code keeps reintroducing nulls.
 
 **Why it happens:**
-Current system has `SocialAccountStatus.needs_reconnect`, `debug_token` verification, and transient/definitive classification in `meta_oauth.py` — good foundation. Pitfall is not extending it to IG publish failures and not mapping IG-specific OAuth errors (190, 102, 200, 10, 2207006 permission/token) to reconnect/block states consistently. Long-lived tokens expire (~60 days) and there is no renewal/alert strategy yet (open decision in PROJECT.md).
+Salary is "optional" in the current model and intentionally nullable. The new rule is a product default, not a DB NOT NULL constraint. Developers patch the most visible form and miss extraction, API schema, or CRUD.
 
 **How to avoid:**
-- Reuse/extend `meta_oauth` verification for IG publish capability: validate token, required scopes/permissions, Page access, IG account linkage.
-- Map definitive auth/permission Graph errors during publish to `needs_reconnect` or a clear integration-blocked state; do not auto-retry publish until reconnect.
-- Add proactive expiry/health signal: store token debug info checked_at; surface "reconecte em breve" / "reconexão necessária" in Integrations and review UI. If using long-lived tokens, define renewal/alert strategy (cron check + admin banner).
-- On reconnect, preserve existing pending social posts safely; define whether drafts/scheduled items remain valid.
-- Never log tokens, decrypted secrets, or raw OAuth responses containing tokens.
+- Define one canonical normalization rule: `missing/blank salary => "A combinar"` for v1.6 write paths; do not backfill existing rows. Implement it at the closest shared boundary for each flow: extractor post-grounding, `JobUpdate`/create schema or CRUD normalization, and frontend submit guard.
+- Be explicit about where *not* to apply: historical rows remain as-is; read paths should display stored value. Do not add a DB default that rewrites semantics unexpectedly.
+- Add tests for every write path named in scope: extraction result persisted, admin edit/save, review/approve-adjacent save flow if applicable. Include blank string, whitespace, null, and already-filled salary.
+- Keep max length in mind: `"A combinar"` is short, but normalization must happen before length/validation edge cases.
+- Confirm social templates: IG/FB templates already include salary when present; "A combinar" will become present. That is usually fine, but verify copy looks natural.
 
 **Warning signs:**
-- Repeated 190/OAuthException errors classified as generic permanent.
-- `needs_reconnect` only set by manual verify endpoint, not by publish pipeline.
-- No admin-visible token health/expiry warning.
-- IG and FB statuses diverge confusingly after reconnect.
+- Extraction creates jobs with `salary=None` while admin save sets `"A combinar"`.
+- Clearing salary in edit UI saves null and detail page hides salary section again.
+- Tests only cover API schema, not extractor/CRUD.
+- Backfill migration appears despite requirement "sem backfill em vagas existentes".
 
 **Phase to address:**
-Phase 1 — Token/linkage verification model. Phase 2 — Error classification maps auth failures to blocked state. Phase 3 — Admin UX for reconnect/health.
+Phase 2 — Salary default normalization. Verify with extraction, admin edit/save, review queue, and public/detail rendering; confirm existing rows unchanged.
 
 ---
 
-### Pitfall 7: UI/status coupling makes Facebook and Instagram block each other
+### Pitfall 7: Admin "Voltar para Painel admin" breaks layout, focus, or route consistency
 
 **What goes wrong:**
-Adding IG to the review dialog creates a monolithic social flow: one save button, one status badge, one error message, or one "publish social" action that conflates FB and IG. A FB failure prevents IG retry, IG image validation blocks FB draft save, or status list shows ambiguous "Publicado/Falhou" without platform identity. This violates the v1.5 constraint: "falha de um não bloqueia o outro".
+The back button is added ad-hoc to the four target screens and creates UX regressions: inconsistent placement/style, duplicated navigation with `AdminChrome` top links, wrong target on nested flows, poor mobile hit area, or broken keyboard/focus order. Some pages are server components (`paste/page.tsx`), others client components; a shared component may accidentally require client hooks everywhere. The button can also appear on `/admin` itself or login in future refactors, or conflict with existing "Voltar ao site" patterns.
 
 **Why it happens:**
-Current UI is FB-centric: `EditJobDialog` has one `socialDraft`, one `socialStatus`, labels like "Publicar no Facebook"; `SocialPostStatusItem.provider` is `Literal["facebook"]`; `build_social_status_item` hardcodes Facebook labels/URLs. The simplest implementation extends these fields in-place.
+The requirement names four screens, so implementers patch each page quickly. Admin layout already has global chrome and no breadcrumbs. There is no shared "admin page header" pattern.
 
 **How to avoid:**
-- Model per-platform state in API and UI: separate draft/status/action/error/loading for `facebook` and `instagram`. Shared job approval remains site-first.
-- Allow independent actions: save IG draft without touching FB; retry IG without FB; approve site even if one/both social registrations have warnings.
-- Make status explicit per platform: provider badge, platform-specific error, timestamps, external ID/permalink when available. Avoid one combined "social status".
-- Validate IG-specific prerequisites only for IG publish path (image required, caption length, hashtag warning) — do not block FB text-only publish.
-- Keep `ReviewQueue`/status list clear: per-platform chips/rows or expandable detail. Preserve existing FB behavior and tests.
+- Create a tiny shared pattern/component for admin subpages (e.g., back link + title block) or a consistent in-page header. Keep styling aligned with existing admin tokens/classes.
+- Use the exact target `/admin` and visible label "Voltar para Painel admin" as specified; make it keyboard accessible and >=44px tap target on mobile.
+- Do not add it to `/admin` dashboard or `/admin/login` unless specified. Add regression checks for the four named screens: Colar vagas, Revisar vagas, Publicações no Facebook, Integrações.
+- Be careful with `AdminChrome`: it already links to Publicações/Integrações in header. Back-to-panel should complement, not create confusing duplicate primary navigation.
+- Verify focus order: back link should be reachable before or near page title, and dialog open/close flows should not trap focus unexpectedly after adding new header elements.
 
 **Warning signs:**
-- One `socialAction`/`socialStatus` state drives both platforms in frontend.
-- API schema still has `provider: Literal["facebook"]`.
-- Retry endpoint/action cannot target IG independently.
-- FB regression tests fail after IG UI changes.
+- Each screen has slightly different text (`Voltar`, `Painel`, `Voltar para painel admin`).
+- Button appears twice or pushes title layout differently across pages.
+- Mobile layout overflows or tap target is tiny.
+- Client/server component boundary errors from shared component.
 
 **Phase to address:**
-Phase 3 — Review UI & status API. Include regression tests for FB-only flow and dual-platform independent outcomes.
+Phase 4 — Admin navigation polish. Verify visual/focus checks on the four screens at mobile and desktop widths.
 
 ## Technical Debt Patterns
 
@@ -192,12 +194,12 @@ Shortcuts that seem reasonable but create long-term problems.
 
 | Shortcut | Immediate Benefit | Long-term Cost | When Acceptable |
 |----------|-------------------|----------------|-----------------|
-| Reuse `social_posts` row/provider=`facebook` logic by adding special cases everywhere | Fewer schema changes now | Brittle conditionals, broken idempotency/status semantics, hard to add future providers | Never; extend schema deliberately with provider-aware fields |
-| Store only final `image_url` and discard source/validation metadata | Simpler model | Cannot regenerate expired signed URLs, cannot audit what was published, hard to debug 2207052 | Only MVP if URL is permanent public CDN and documented; prefer storing source + canonical public URL |
-| Auto-retry all IG failures with same FB transient policy | Reuses existing backoff code | Duplicate posts on ambiguous publish, wasted attempts on 2207042/auth errors, container spam | Never for ambiguous/auth/daily-limit classes; acceptable only for proven transient classes with safeguards |
-| Poll container status synchronously inside HTTP request | Easy to implement | Request timeouts, worker/API coupling, poor UX, duplicate triggers on retries | Only for local spike/debug; never in production request path |
-| Hardcode "Facebook" in labels/helpers and add "Instagram" ad hoc | Fast UI delivery | Inconsistent status/retry rules, broken admin mental model, regression risk | Never; make provider-aware status mapping |
-| Skip `content_publishing_limit` precheck because volume is low | Less code | Sudden failures during bursts/tests; poor operability | Acceptable for MVP only if 2207042 is classified clearly and surfaced; add precheck before scale/bulk features |
+| Hard-delete old-city jobs with ad-hoc SQL and no export | Fastest way to satisfy "opção mais simples" | Irreversible data loss, hidden cascade deletion of social history, no audit of what was removed | Only in throwaway local dev; never for shared/staging/prod without backup/export and counts |
+| Update city allowlist only in frontend constants | UI looks fixed quickly | Backend/extraction/schema still accept/reject old rules; inconsistent bugs across flows | Never |
+| Auto-generate FB/IG drafts inside extraction request with full LLM path | Meets "preenchido automaticamente" literally | Extraction latency/failure rate increases; Groq/link config outages block core admin flow | Only if strict timeout/fallback/isolation proven; prefer non-blocking/best-effort |
+| Set `publish_enabled=true` whenever draft exists | Simpler state model | Not-ready platforms appear publishable; admin gets false confidence and approve warnings | Never |
+| Implement salary default only in EditJobDialog | Quick UI fix | Extraction/API/other write paths still persist null/blank; inconsistency returns | Never |
+| Copy-paste back button into four pages with slightly different markup | No shared component work | Inconsistent accessibility/spacing/label; future admin pages drift | Acceptable only as temporary spike; refactor before merge if pattern repeats |
 
 ## Integration Gotchas
 
@@ -205,12 +207,11 @@ Common mistakes when connecting to external services.
 
 | Integration | Common Mistake | Correct Approach |
 |-------------|----------------|------------------|
-| Meta OAuth / Graph permissions | Add IG UI but keep old scopes (`pages_show_list,pages_manage_posts,pages_read_engagement`) and never force re-consent | Add/confirm `instagram_basic`, `instagram_content_publish`, `pages_read_engagement` for FB Login flow; detect missing capabilities and prompt reconnect/consent |
-| FB Page -> IG account linkage | Assume selected Page has publishable IG account | Fetch `instagram_business_account` for Page; store `ig_user_id`/username; block IG enablement with actionable message if missing |
-| IG media container creation | Pass non-public/expiring/authenticated image URL | Host JPEG on public HTTPS URL reachable by Meta at attempt time; validate format/size/aspect before create |
-| Container publish lifecycle | Call `media_publish` immediately, ignore `status_code` | Poll `GET /{ig-container-id}?fields=status_code`; publish only on `FINISHED`; handle `ERROR/EXPIRED/PUBLISHED/IN_PROGRESS` |
-| Error handling | Treat all non-200 as transient retryable | Classify by Graph `code/subcode`: 2207042 daily limit (blocked), 2207027 not ready (wait/poll), 2207052 bad URL (fix media), 2207008 temporary (limited retry then recreate), 190/permissions definitive auth (needs reconnect) |
-| Rate limits | Only react after publish fails | Use `GET /{ig-user-id}/content_publishing_limit`; pace bulk publishes; back off/jitter on 429/app limits |
+| Neon/Postgres data cleanup | Assuming deleting jobs only affects `jobs` table | Check FK graph first; `social_posts.job_id` cascades on delete. Inventory affected rows and back up before destructive cleanup. |
+| Groq (Facebook draft generation) | Calling LLM draft generation in synchronous extraction and treating failure as fatal | Make auto-prefill best-effort; fall back to template or defer generation. Never block job extraction/save on Groq. |
+| Meta/Instagram readiness | Treating `unknown`/transient readiness as `not_connected` or `ready` | Preserve readiness state granularity; keep draft but disable/mark publish as blocked/not ready with actionable reason. |
+| `SITE_PUBLIC_URL` / public link builder | Auto-prefill FB draft assumes valid public URL in all environments | Handle `SocialPostLinkError` gracefully; FB draft prefill should degrade safely with actionable admin signal, not break core flow. |
+| Existing social publish pipeline | Creating drafts during extraction/review without considering approve-time registration | Keep approve site-first and provider-independent. Auto-prefill must create/update draft records compatible with existing `upsert_draft`/status lifecycle. |
 
 ## Performance Traps
 
@@ -218,10 +219,10 @@ Patterns that work at small scale but fail as usage grows.
 
 | Trap | Symptoms | Prevention | When It Breaks |
 |------|----------|------------|----------------|
-| Publishing IG inline in approve/review request | Slow approve endpoint, timeouts, duplicate submits on client retry | Keep approve site-first; enqueue/dispatch async IG publish like existing social pipeline | As soon as image processing/polling or Meta latency exceeds request budget |
-| Polling container status too aggressively across many posts | Rate-limit pressure, wasted worker cycles | Bounded polling (e.g., 1/min, max ~5-10 checks) with persisted next-check time; stop on terminal states | Dozens of concurrent publishes or retry storms |
-| Regenerating/uploading image on every retry attempt | Extra storage, inconsistent media, slower retries | Generate/store canonical public media once per approved content version; reuse URL if still valid | Repeated transient failures/retries |
-| Bulk "retry all failed" without pacing | 2207042/429 spikes, noisy failures | Queue with per-account concurrency=1 or small batch + delay; surface daily quota remaining | >10-20 posts in short window, or lower effective quota |
+| Synchronous FB+IG draft generation during paste extraction | Paste/extract request becomes slow; timeout risk increases | Keep extraction focused on job persistence; generate IG template inline if cheap, defer or fallback FB LLM generation | Large paste batches, Groq latency spikes, or many jobs extracted at once |
+| Per-job readiness/API calls repeated on every render in review queue | Review page becomes chatty and slow; rate-limit/transient errors | Cache/batch readiness/status where appropriate; load per selected job; keep readiness state explicit | Dozens of jobs in queue or frequent refreshes |
+| Delete-by-one-job loops in app code for whitelist cleanup | Long-running cleanup, partial progress, lock contention | Use set-based SQL delete with pre-count and transaction; run off-request | Hundreds/thousands of legacy rows or production DB latency |
+| Rebuilding social drafts on every admin edit/save | Unnecessary writes, audit noise, possible overwrite races | Only prefill when draft missing; regenerate only on explicit action | Frequent edits/reviews by admin |
 
 ## Security Mistakes
 
@@ -229,11 +230,10 @@ Domain-specific security issues beyond general web security.
 
 | Mistake | Risk | Prevention |
 |---------|------|------------|
-| Logging raw Graph responses, access tokens, or signed image URLs with sensitive params | Credential/media URL leakage in logs/Sentry/support bundles | Reuse existing sanitization discipline; log only safe IDs/status codes/subcodes/categories; redact token/query secrets |
-| Making image URLs guessable/publicly enumerable with sensitive job data | Unintended disclosure of unpublished/job info, scraping | Use unguessable object keys; separate public media from private admin data; keep captions/job PII policy explicit |
-| Accepting arbitrary `image_url` from client without server validation | SSRF-like fetch abuse, hosting malware/non-image content, publishing unintended media | Server generates or strictly validates allowed origins/storage keys; enforce MIME/size/dimensions; never proxy arbitrary URLs to Meta blindly |
-| Storing long-lived tokens without clear reconnect/revocation handling | Unauthorized posting window after compromise, broken ops after revocation | Encrypt at rest (existing Fernet pattern), minimal scope, debug_token checks, needs_reconnect flow, documented rotation/reconnect procedure |
-| Coupling IG publish capability to overly broad permissions without need | Larger blast radius, harder App Review | Request minimum required permissions for FB Login IG publishing; justify any extra scopes |
+| Destructive cleanup endpoint/script without strong admin/ops guardrails | Accidental or malicious mass deletion of jobs/social history | Keep cleanup as explicit migration/ops task; require admin/secret auth if endpoint; log actor and counts; avoid public exposure |
+| Logging raw draft generation/provider errors with sensitive payloads | Leak of tokens, URLs with secrets, or sensitive content in logs | Reuse existing safe logging patterns; log error type/code/job_id/provider only |
+| Auto-prefill bypasses existing social validation/sanitization | Policy-violating or malformed drafts get persisted | Reuse `generate_*_draft_for_job`, `sanitize_and_enforce_policy`, `upsert_draft`, and IG validation helpers |
+| Treating "not ready" as harmless UI-only state | Admin may publish unintended/invalid social content through inconsistent server checks | Enforce readiness/publish-enabled/media validation server-side at save/approve/publish boundaries |
 
 ## UX Pitfalls
 
@@ -241,24 +241,22 @@ Common user experience mistakes in this domain.
 
 | Pitfall | User Impact | Better Approach |
 |---------|-------------|-----------------|
-| One generic "Social publish failed" message | Admin cannot tell whether FB or IG failed, or what to do | Per-platform status, safe pt-BR error, and actionable next step (reconnect, wait, check Instagram, fix image) |
-| Allowing IG toggle without image/preflight | Admin thinks post is scheduled/published; fails later | Inline validation: image required, JPEG/ratio/size checks, caption counter, hashtag warning before save/approve |
-| Auto-enabling IG retry after ambiguous publish | Admin creates duplicate Instagram post | Disable auto-retry; show "verifique no Instagram antes de tentar novamente" and require explicit reconciliation/confirmation |
-| Hiding linkage/permission problems until publish time | Late failure after content work | Show IG account linkage, permission/connection health, and token status in Integrations and Review panel |
-| Preview that doesn't match publish constraints | Surprise cropping/failure/ugly post | Use same aspect ratio/template rules as publish; show 1080x1080 or 1080x1350 preview and safe text area/caption length warnings |
+| Back button label/placement differs across admin screens | Admin loses orientation; feature feels unfinished | Use same label "Voltar para Painel admin", same placement/style, same target `/admin` on all four screens |
+| Draft auto-filled but no indication it is disabled due to readiness | Admin thinks Instagram/Facebook will publish; later sees warning/skip | Show draft content, but disabled toggle/tag with clear reason (`Integração não pronta`, `Reconexão necessária`, etc.) |
+| Salary field silently becomes "A combinar" in old jobs during unrelated edits | Historical data changes without operator intent | Only apply default on v1.6-scoped write paths/new extractions; do not backfill or silently mutate untouched legacy rows |
+| Removing old cities makes existing saved filter/bookmark confusing | Admin/public user sees empty/invalid filter state | Handle unknown old city params gracefully: clear filter or show neutral empty state with guidance; do not crash |
+| Auto-prefill overwrites manually refined draft | Admin loses work and trust | Prefill only when missing; explicit regenerate action for replacement |
 
 ## "Looks Done But Isn't" Checklist
 
 Things that appear complete but are missing critical pieces.
 
-- [ ] **IG OAuth/connect:** Often missing re-consent for existing FB connections — verify existing connected accounts gain `instagram_content_publish`/`instagram_basic` capabilities or are prompted to reconnect.
-- [ ] **IG account linkage:** Often missing stored `ig_user_id` and "no linked IG Business/Creator account" handling — verify Page->IG lookup and clear blocked state.
-- [ ] **Image pipeline:** Often missing public reachability/expiry/JPEG/aspect validation — verify Meta-fetchable HTTPS URL, 8MB, 4:5-1.91:1, JPEG only.
-- [ ] **Container lifecycle:** Often missing status polling and terminal-state handling — verify `IN_PROGRESS/FINISHED/ERROR/EXPIRED/PUBLISHED` paths and 24h container expiry.
-- [ ] **Idempotency:** Often missing ambiguous publish reconciliation — verify timeout after `media_publish` does not create duplicate; retry checks container/external ID first.
-- [ ] **Rate limit handling:** Often missing 2207042 classification and quota visibility — verify daily-limit error is non-retry-storming and operator sees safe guidance.
-- [ ] **Decoupling:** Often missing independent FB/IG persistence/status/actions — verify FB publish succeeds when IG fails and vice versa.
-- [ ] **Observability:** Often missing sanitized structured logs/metrics — verify logs include provider/job/container/status/error code class but never tokens/raw secrets.
+- [ ] **City whitelist:** Often missing extractor + schema + frontend + tests parity — verify all four new cities are accepted everywhere and old SP/RJ/BH/Remoto are rejected/removed from active selection.
+- [ ] **City cleanup:** Often missing cascade/export verification — verify affected job counts before/after, confirm `social_posts`/logs impact is understood, and keep backup/export evidence.
+- [ ] **Salary default:** Often missing extraction/write-path coverage — verify blank/null salary becomes `"A combinar"` on extraction, edit/save, and review flows, with no backfill on existing rows.
+- [ ] **Social auto-prefill:** Often missing idempotency — verify existing edited drafts are not overwritten on reopen/re-extract/review.
+- [ ] **Readiness semantics:** Often missing disabled-not-deleted behavior — verify not-ready provider keeps draft content but shows blocked/disabled tag and cannot publish.
+- [ ] **Admin nav:** Often missing mobile/focus regression check — verify "Voltar para Painel admin" appears on all four target screens, hits `/admin`, and is keyboard/tap accessible.
 
 ## Recovery Strategies
 
@@ -266,12 +264,11 @@ When pitfalls occur despite prevention, how to recover.
 
 | Pitfall | Recovery Cost | Recovery Steps |
 |---------|---------------|----------------|
-| Duplicate IG post published | MEDIUM | Mark local record with confirmed external media ID; hide/disable retry; document manual deletion in Instagram if needed; add reconciliation check before future retries. |
-| Container expired before publish | LOW | Create new container from still-valid public image URL; restart publish flow; if image URL expired, regenerate URL first. |
-| Ambiguous publish (timeout/unknown) | MEDIUM | Query container `status_code`; if `PUBLISHED` or media exists, persist external ID and mark published; if `FINISHED`, publish once carefully; if `ERROR/EXPIRED`, create new container only after confirming no media was published. |
-| Token expired/revoked | LOW | Set integration `needs_reconnect`; prompt admin reconnect; after reconnect, re-run preflight and allow manual retry of blocked/failed posts. |
-| Image URL not fetchable | LOW | Fix storage/public URL/content-type; regenerate image URL; validate externally; retry with new container. |
-| Daily publish limit reached (2207042) | LOW | Pause IG dispatch for account; show next retry/window guidance; query `content_publishing_limit`; resume after window moves. |
+| Old-city jobs deleted with unintended cascade | HIGH | Restore affected rows from backup/export; if no backup, rebuild jobs manually from source texts/logs where possible and accept social history loss. Document incident. |
+| City whitelist partially updated | MEDIUM | Patch all contract sources (backend service, extractor, schema, frontend, tests), add parity tests, redeploy; re-run extraction/review validation on affected jobs. |
+| Auto-prefill overwrote admin drafts | MEDIUM | Restore draft text from `social_post_logs`/DB backup if available; otherwise manually reconstruct. Add idempotent "only create if missing" guard immediately. |
+| Not-ready provider drafts marked publishable | LOW | Force `publish_enabled=false`/blocked state for affected provider rows, surface readiness warning, and require admin review before next approve/publish. |
+| Salary default incorrectly backfilled legacy jobs | MEDIUM | Restore original salaries from backup/export if available; otherwise identify rows modified by migration timestamp/window and manually correct. Add no-backfill regression test. |
 
 ## Pitfall-to-Phase Mapping
 
@@ -279,29 +276,33 @@ How roadmap phases should address these pitfalls.
 
 | Pitfall | Prevention Phase | Verification |
 |---------|------------------|--------------|
-| IG treated as single-step FB publish | Phase 1: IG data model & publisher contract | Unit/integration tests cover container create -> poll -> publish; no direct single-call IG publish path |
-| Public image URL/fetchability | Phase 1: Media strategy/storage; Phase 2: publish preflight | Validation rejects private/expired/non-JPEG/bad-ratio media; staging test confirms Meta-fetchable URL |
-| Permissions/linkage/PPA gaps | Phase 1: OAuth scopes, Page->IG lookup, reconnect | Connect flow stores `ig_user_id`; missing linkage/permission produces actionable blocked state; reconnect upgrades existing FB connection |
-| Duplicate posts/idempotency | Phase 2: Pipeline/idempotency/reconciliation | Tests simulate timeout after publish, duplicate retry click, worker crash recovery; DB ends with one external post ID |
-| Rate/daily limit mishandling | Phase 2: Error classification & pacing; Phase 3: admin messaging | 2207042 mapped to blocked/non-storming; `content_publishing_limit` visible/queried; bulk publish paced |
-| Token expiry/revocation | Phase 1: verification model; Phase 2: publish-time classification; Phase 3: UX alerts | Auth errors set `needs_reconnect`; admin sees reconnect CTA; posts not auto-retried endlessly |
-| FB/IG UI-status coupling | Phase 3: Review/status UI/API | FB-only publish unaffected; IG failure leaves FB published; per-platform status/actions/errors render independently |
-| Observability/security leaks | All phases (cross-cutting) | Log audit finds no tokens/secrets; structured logs include provider, job_id, post_id, container_id, status, error class/code |
+| Destructive city whitelist cleanup deletes more than jobs | Phase 1: City whitelist contract & data migration | Dry-run inventory shows affected jobs/social rows; backup/export exists; post-delete DB contains only allowed cities and expected cascade outcome is documented |
+| City whitelist updated in one layer but not all authoritative sources | Phase 1: City whitelist contract & data migration | Tests cover backend resolve/extractor/frontend options; old cities absent from filters; new cities pass extract/edit/public flows |
+| New city aliases/accents under-normalized | Phase 1: City whitelist contract & data migration | Alias matrix tests pass for all four cities; near-miss/ambiguous inputs do not map incorrectly |
+| Social draft auto-prefill blocks or overwrites flows | Phase 3: Social draft auto-prefill & readiness semantics | Extraction/review succeeds when Groq/link/readiness fail; existing drafts unchanged; provider failures isolated |
+| Readiness confused with draft existence | Phase 3: Social draft auto-prefill & readiness semantics | Not-ready providers keep editable draft, disabled publish/tagged reason; ready providers behave normally; approve remains site-first |
+| Salary default applied inconsistently | Phase 2: Salary default normalization | Extraction/edit/save paths persist `"A combinar"` for missing salary; existing rows unchanged; UI/detail/social render consistently |
+| Admin back button causes nav/UX regressions | Phase 4: Admin navigation polish | All four target screens show same label/link; mobile tap target/focus order OK; no duplicate/conflicting nav |
 
 ## Sources
 
-- Meta Content Publishing guide (official, fetched 2026-11-23): https://developers.facebook.com/docs/instagram-platform/content-publishing — confirms 2-step container/publish flow, public media URL requirement, PPA note, FB Login permissions (`instagram_basic`, `instagram_content_publish`, `pages_read_engagement`), 100 posts/24h moving period, `content_publishing_limit`, container status codes, 5-min/1-min polling recommendation, containers expire in 24h.
-- Meta Instagram Platform error codes (official, fetched 2026-11-23): https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/error-codes — confirms 2207042 daily limit, 2207027 not ready, 2207052 media fetch failure, 2207008 temporary/expired builder, 2207020 expired media, 2207004/2207005/2207009/2207010 media/caption validation, 2207050 restricted account.
-- Meta App Review / permissions overview (official, fetched 2026-11-23): https://developers.facebook.com/docs/instagram-platform/app-review and https://developers.facebook.com/docs/instagram-platform/overview — confirms Standard vs Advanced Access, App Review scenarios, FB Login vs Instagram Login permission sets.
-- EmpregaNoix codebase (HIGH confidence, inspected 2026-11-23): `backend/app/services/social/publish_pipeline.py`, `facebook.py`, `publisher.py`, `meta_oauth.py`, `crud/social_posts.py`, `models/social_post.py`, `models/social_account.py`, `schemas/social_posts.py`, `frontend/app/admin/review/EditJobDialog.tsx`, `frontend/app/admin/integracoes/IntegrationsClient.tsx`.
-- Project context (HIGH confidence): `.planning/PROJECT.md` — v1.5 scope/constraints/decisions em aberto.
-
-**Confidence notes / assumptions to validate in implementation planning:**
-- **MEDIUM:** The official Content Publishing doc contains an internal inconsistency in carousel limitations ("50 published posts within a 24-hour period") versus Rate Limit section ("100 API-published posts within a 24-hour moving period"). Plan against `content_publishing_limit` endpoint and 100/24h rule, but handle 2207042 defensively. 
-- **MEDIUM:** App Review/Advanced Access requirements depend on whether app serves only owned/managed business assets (Standard may suffice) or other users/businesses (Advanced required). EmpregaNoix is single-master; confirm in Meta App Dashboard before launch.
-- **MEDIUM:** Exact PPA detectability is limited; docs state no reliable way to determine in advance. Design UX for clear remediation on failure.
-- **HIGH:** IG image must be publicly accessible at attempt time, JPEG-only, 8MB, 4:5-1.91:1, container lifecycle and error subcodes as documented above.
+- EmpregaNoix codebase (HIGH confidence, inspected 2026-11-29):
+  - `.planning/PROJECT.md`, `.planning/STATE.md` — v1.6 milestone scope and constraints.
+  - `backend/app/services/cities.py` — canonical city aliases/slugs/order used by public/admin resolution.
+  - `backend/app/services/extraction/extractor.py` — `ALLOWED_CITIES`, `CITY_MAP`, normalization, `needs_review` classification, salary clipping/grounding.
+  - `backend/app/services/extraction/schema.py` — extraction salary/city contract.
+  - `backend/app/schemas/job.py` — `JobUpdate` city resolution and salary/contact validation.
+  - `backend/app/crud/jobs.py` — published/admin listing, active cities, create/update behavior.
+  - `backend/app/api/v1/extract.py` — synchronous extraction, no social prefill today.
+  - `backend/app/api/v1/admin.py` — approve/review/update flows, social draft endpoints, IG validation, site-first approve behavior.
+  - `backend/app/services/social/post_generation.py` — FB LLM/template draft generation, `SITE_PUBLIC_URL` dependency, IG deterministic template.
+  - `backend/app/crud/social_posts.py` — draft upsert/freeze/status semantics, retry/readiness-related state.
+  - `backend/app/services/social/instagram_readiness.py` — readiness states and actionable messaging.
+  - `backend/alembic/versions/0004_social_foundation.py` — `social_posts.job_id` FK `ON DELETE CASCADE`.
+  - `frontend/lib/cities.ts` — frontend city slug/label/alias contract.
+  - `frontend/app/admin/*/page.tsx`, `frontend/components/admin/AdminChrome.tsx`, `frontend/app/admin/review/ReviewQueue.tsx`, `frontend/app/admin/review/EditJobDialog.tsx` — current admin navigation and review/edit behavior.
+- Official docs (MEDIUM confidence, used as background; not re-fetched in this run): PostgreSQL FK/cascade behavior, Next.js App Router layout/navigation patterns, Meta Graph/Instagram readiness constraints (already reflected in codebase).
 
 ---
-*Pitfalls research for: EmpregaNoix v1.5 — Instagram Graph API Content Publishing added to existing Facebook Pages integration*
-*Researched: 2026-11-23*
+*Pitfalls research for: EmpregaNoix v1.6 — Ajustes Admin, Cidades e Social*
+*Researched: 2026-11-29*

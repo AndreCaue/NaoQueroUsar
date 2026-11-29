@@ -1,36 +1,36 @@
 # Feature Research
 
-**Domain:** Instagram job-post publishing integration in admin review (EmpregaNoix v1.5 subsequent milestone)
-**Researched:** 2026-11-23
-**Confidence:** MEDIUM-HIGH (Meta constraints verified via official docs; UX patterns from existing codebase + common admin publishing workflows; some product-pattern confidence is MEDIUM)
+**Domain:** v1.6 Ajustes Admin, Cidades e Social — subsequent milestone (admin UX consistency, city whitelist migration, social draft prefill/readiness, salary defaulting)
+**Researched:** 2026-11-29
+**Confidence:** HIGH
 
-## Scope
+## Milestone Context
 
-This research covers **only** the new v1.5 capability: publishing approved jobs to Instagram from the review stage, alongside the existing Facebook flow. It assumes existing v1.2/v1.4 foundations remain: Meta OAuth/connect, selected Facebook Page, admin review queue/dialog, social draft generation/save, async publish worker/retry/idempotency primitives, per-job social status, and secure token storage.
+This is a **subsequent milestone** on an existing brownfield product (EmpregaNoix). Research focuses only on the four v1.6 changes requested in PROJECT.md:
 
-**Out of scope (explicit):** Stories/Reels/carousel, scheduling, analytics/insights, comment/DM handling, multiple Instagram accounts, auto-sync edits/deletes to published social posts.
+1. Botão “Voltar para Painel admin” (`/admin`) nas 4 telas admin: Colar vagas, Revisar vagas, Publicações no Facebook e Integrações.
+2. Whitelist de cidades restrita a Santa Bárbara d’Oeste, Americana, Sumaré e Nova Odessa (extração/filtro/validação/UI); vagas existentes fora da nova whitelist removidas pela opção mais simples.
+3. Preenchimento automático de rascunhos de postagem Facebook e Instagram ao extrair/criar vaga revisada, respeitando prontidão de cada plataforma (rascunho mantido; desabilitado com tag/indicador quando não pronto).
+4. Salário ausente preenchido com “A combinar” na extração de novas vagas e ao editar/salvar/revisar (sem backfill em vagas existentes).
+
+**Existing baseline (HIGH, inspected):** admin routes exist at `/admin/paste`, `/admin/review`, `/admin/social-posts`, `/admin/integracoes` with `AdminChrome` header links for Publicações/Integrações; cities are currently `São Paulo`, `Rio de Janeiro`, `Belo Horizonte`, `Remoto` in `frontend/lib/cities.ts` and `backend/app/services/cities.py`; extraction normalizes via `backend/app/services/extraction/extractor.py` (`ALLOWED_CITIES`, `CITY_MAP`); social drafts are on-demand generate/save APIs (`/social-post/generate`, `/social-post`, `/instagram/social-post*`) with readiness checks via `MetaIntegrationStatus.instagram` and `prepare_instagram_media`; salary is nullable (`Job.salary String(80)`, `JobUpdate.salary | None`, extraction can persist `None`).
 
 ## Feature Landscape
 
 ### Table Stakes (Users Expect These)
 
-Features users assume exist. Missing these = the Instagram integration feels incomplete, unsafe, or unusable.
+Features users assume exist. Missing these = the change feels incomplete, inconsistent, or operationally risky.
 
 | Feature | Why Expected | Complexity | Notes |
 |---------|--------------|------------|-------|
-| **Instagram section in review, alongside Facebook** | Admin already reviews Facebook draft in `EditJobDialog`; adding another platform in a different place would fragment the approval workflow. | MEDIUM | Extend existing review dialog/status surfaces; do not fork a separate Instagram-only review page. Keep platform sections visually distinct but in same job review context. Depends on existing review UI (`ReviewQueue`, `EditJobDialog`, `ReviewRow`). |
-| **Per-vaga Instagram toggle (opt-in/out per job)** | Not every approved job should be posted everywhere; admins expect control before publish. | LOW | Toggle state must be explicit and persisted (or clearly derived) before approval/publish. Default should be conservative (off or remembered policy) — decide in discuss-phase, but UX must show state unambiguously. |
-| **Editable caption prefilled from job data** | Facebook flow already has generate/edit/save draft; Instagram expects same editorial control with platform-specific copy. | MEDIUM | Prefill from structured job fields (title/company/city/salary/benefits) and job public link context, but caption must follow Instagram constraints. Reuse generation pattern carefully; do not blindly reuse Facebook 700-char/link-at-end draft. |
-| **2200-character caption counter** | Instagram caption limit is 2200 chars; admin needs immediate feedback before publish fails. | LOW | Show `current/2200` counter near caption textarea. Count actual caption text that will be sent. Block/disable publish action when over limit with clear pt-BR message. |
-| **>30 hashtags warning** | Instagram allows max 30 hashtags per caption; exceeding causes publish failure/rejection. | LOW | Warning at >30 (and ideally helper at 25+). Count `#tokens` robustly. Warning is table stakes because hashtag-heavy job posts are common. Do not silently trim hashtags. |
-| **No-clickable-link handling + "link na bio" CTA** | Instagram captions do not render clickable URLs; posting raw URL as primary CTA creates false expectation. | LOW | UI copy/helper text must state links are not clickable. Prefilled caption should include CTA like "Link na bio" / "Veja o link na bio" when appropriate; optionally include URL as plain text for copyability, but do not present it as clickable CTA. |
-| **Image required guardrail** | Instagram Content Publishing requires media; image container requires `image_url`. No image = cannot publish. | MEDIUM | Block Instagram publish when image missing/invalid. Show clear state: "Imagem obrigatória para publicar no Instagram". This is a hard platform constraint, not a nice-to-have validation. |
-| **Image preview before publish** | Admin must see what will be posted; image is mandatory and often generated. | MEDIUM | Preview the exact image that will be sent (or a faithful render) with aspect ratio/context. For generated card, preview after generation; for upload/logo, preview selected asset. |
-| **Per-platform publish status (Facebook vs Instagram independent)** | Existing UI has single social status; with two platforms, combined status becomes ambiguous and dangerous. | MEDIUM | Each platform needs its own status badge/state: none/draft/scheduled-if-ever/publishing/published/failed/cancelled-equivalent as applicable. A Facebook failure must not mark Instagram failed, and vice versa. `ReviewRow` badge and dialog status panel must become platform-aware. |
-| **Independent publish execution** | User decision: failure of one platform must not block the other. | HIGH | Separate publish records/jobs per provider. Pipeline/worker must claim/process/retry independently. Shared Meta token/account issues should be surfaced per platform with clear reason, but execution path remains isolated. |
-| **Visible publish outcome with permalink/external ID** | Admin needs confirmation where post landed; existing Facebook status exposes published state/URL behavior. | MEDIUM | Store and show Instagram permalink when available (via media permalink field after publish/lookup) and external media/post ID. If permalink unavailable, show "Publicado no Instagram. Link indisponível" with ID-safe fallback — same honesty pattern as Facebook. |
-| **Error visibility and retry** | Async publish can fail (token, media URL fetch, rate limit, container error). Admin needs actionable recovery. | MEDIUM | Show last safe error, attempt count/timestamps where useful, and retry only when eligible. Distinguish reconnect-needed, transient retryable, rate-limited/wait, ambiguous/manual-check, and permanent validation/content errors. |
-| **Persist audit trail for Instagram publish** | Existing social tables/logs provide traceability; Instagram must meet same operational bar. | MEDIUM | Persist caption used, image source/reference, post/container IDs, permalink, status, last_error, timestamps, attempts/retry metadata. Reuse/extend `social_posts`/`social_post_logs` patterns; keep logs token-free. |
+| **Back-to-admin button on all 4 target screens** | Admin users expect a predictable escape hatch to the dashboard. Today only header links exist for Social Posts/Integrations; Paste/Review have no explicit “back to panel” action. | LOW | Add a clear link/button labeled `Voltar para Painel admin` pointing to `/admin` on `/admin/paste`, `/admin/review`, `/admin/social-posts`, `/admin/integracoes`. Keep it visually consistent (same placement/style pattern), keyboard-focusable, and not duplicative/confusing with existing `AdminChrome` nav. Login is not in scope. |
+| **City whitelist enforced end-to-end** | If whitelist changes, extraction, admin edit validation, public filter, and chat/intent mapping must agree; otherwise jobs become unfilterable/invalid or UI shows stale options. | MEDIUM | Update all canonical city sources: `backend/app/services/cities.py` (`CITY_ALIASES`, `CANONICAL_TO_SLUG`, `ACTIVE_CITY_SLUG_ORDER`), `backend/app/services/extraction/extractor.py` (`ALLOWED_CITIES`, `CITY_MAP`), `frontend/lib/cities.ts` (`CitySlug`, `CITY_OPTIONS`, aliases), any tests/fixtures/docs expecting old cities. Include admin `JobUpdate` city validation (`resolve_city`), public filters, chat intent mapper city normalization/whitelist. |
+| **Existing out-of-whitelist jobs removed by simplest path** | Leaving old-city jobs creates data/UI inconsistency with the new strict whitelist. Milestone explicitly requires removal by simplest path. | MEDIUM | Simplest path should be defined explicitly at plan time: likely one-time DB cleanup (migration/script/admin op) deleting jobs whose `city` not in new whitelist, plus handling dependent social posts/logs/media as FK/cascade requires. Must be idempotent/safe to rerun. Avoid complex remap UI. Document what is deleted and why. |
+| **Extraction normalizes new cities and rejects/flags unknowns clearly** | Extraction is the main ingestion path; it must not silently emit old canonical cities or accept unsupported cities as valid. | MEDIUM | `normalize_city` currently maps obvious variants to old set; needs new variants for Santa Bárbara d’Oeste, Americana, Sumaré, Nova Odessa (accents/case/hyphen/slash/spacing variants). Unknown cities should follow existing D-05/D-06 behavior: keep raw text but mark `needs_review` with clear reason, never silently coerce to wrong city. |
+| **Social draft auto-fill does not publish or bypass review** | Auto-filling drafts is convenience; accidental publishing would be a severe trust/safety regression. | LOW | Auto-created/prefilled drafts must remain drafts (`status=draft`) with no dispatch. Respect existing approval flow: site approve remains site-first; FB/IG publish behavior unchanged except prefill availability. Never auto-enable publish in a way that surprises admin. |
+| **Readiness-aware draft prefill behavior is visible** | Milestone requires “respeitando prontidão de cada plataforma (rascunho mantido; desabilitado com tag/indicador quando não pronto)”. Admin needs to understand why a draft can’t be published. | MEDIUM | For each platform, prefill/create draft content when possible, but keep publish action disabled/unavailable when platform is not ready. Show clear pt-BR tag/indicator (e.g., “Não pronto”, “Reconectar”, “Prontidão pendente”) near FB/IG draft controls. Reuse existing readiness sources: Meta integration status / IG readiness states (`ready`, `missing_permissions`, `needs_reconnect`, `unknown`, etc.) and FB connection state. |
+| **Salary missing defaults to “A combinar” on new extraction** | Milestone explicitly requires this; avoids empty salary gaps in newly extracted jobs and aligns with existing display fallback copy already seen in seed/UI. | LOW | In extraction normalization/persistence path, if salary is absent/blank after grounding/clipping, set `salary="A combinar"` for newly extracted rows. Keep DB constraint compatibility (`String(80)`; “A combinar” fits). Do not backfill existing jobs. |
+| **Salary missing defaults to “A combinar” on edit/save/review** | Admin edits/review saves should not reintroduce empty salary if the product rule is “ausente => A combinar”. | LOW | Apply in admin update/save/review paths where job salary is edited/persisted (e.g., `JobUpdate` validation/normalization, review dialog submit, any admin CRUD save). Blank/whitespace becomes “A combinar”; explicit non-empty value preserved. No backfill of untouched existing records. |
 
 ### Differentiators (Competitive Advantage)
 
@@ -38,12 +38,10 @@ Features that set the product apart. Not required, but valuable.
 
 | Feature | Value Proposition | Complexity | Notes |
 |---------|-------------------|------------|-------|
-| **Generated job card fallback (1080x1080 or 1080x1350 JPEG)** | Removes "I don't have an image" blocker; keeps publishing fast for one-person admin workflow. | HIGH | Milestone requires fallback generated card served by public URL accessible to Meta. Needs deterministic template, storage/serving, and cleanup/expiry policy. Good differentiator because it makes Instagram publish as fast as paste-review-approve. |
-| **Caption prefill tuned for Instagram job posts** | Better than generic copy: short hook, role/company/city/salary/benefits, CTA "link na bio", relevant hashtags, no fake clickable link. | MEDIUM | Different from Facebook: Instagram favors concise scannable caption + hashtags; Facebook already targets ~700 chars. Keep tone professional/acolhedor pt-BR, but optimize for IG reading behavior. |
-| **Hashtag quality assist (count + suggestions, not auto-spam)** | Prevents over-limit and low-quality hashtag stuffing while keeping speed. | LOW | Show count and optional suggested hashtags from city/role; admin can edit/remove. Avoid auto-adding 30 hashtags. |
-| **Pre-publish validation summary** | Catches avoidable failures before async worker: missing image, bad aspect ratio, over char/hashtag limit, missing IG account linkage. | MEDIUM | Inline checklist/status near publish controls: "Legenda OK", "Imagem OK", "Conta Instagram pronta". Saves retry cycles and Meta API quota. |
-| **Safe retry with ambiguity guard** | Prevents duplicate Instagram posts when publish result is ambiguous — critical trust feature. | MEDIUM | Existing pipeline already has ambiguity concept (`ambiguous`/no auto-retry). Extend to Instagram container publish flow: if create/publish response uncertain, require manual check before retry. |
-| **Image source provenance** | Helps admin understand what image was used (uploaded, generated card, logo) and reproduce/fix issues. | LOW | Store simple provenance metadata (source type, asset ID/path/template version). Useful for audits/debugging; no heavy DAM needed. |
+| **Consistent admin nav affordance pattern** | Small polish that reduces admin friction across repeated daily curation flows. | LOW | Use same component/pattern for all 4 screens (and optionally future admin screens) to avoid one-off styling. Could be a small shared `AdminBackToPanelLink` or inline pattern; keep AdminChrome lean. |
+| **Platform-specific readiness tags with action guidance** | Makes social prefill useful instead of confusing; admin sees “draft ready, publish blocked until reconnect” rather than silent failure. | MEDIUM | Tag/indicator should include reason and next action where possible: link to `/admin/integracoes` for reconnect/readiness issues. Keep Facebook and Instagram independent (no cross-blocking). Align with existing safe pt-BR messaging patterns. |
+| **Idempotent auto-prefill** | Prevents duplicate drafts/noisy updates when extraction/review is retried or reopened. | MEDIUM | Auto-fill should upsert only when needed: create draft if missing; optionally refresh only when still draft and untouched/empty? Define rule carefully to avoid overwriting admin-edited drafts. Existing `upsert_draft` and frozen/non-draft guards are useful. |
+| **Simple, auditable city cleanup report** | Admin/operator confidence during destructive data cleanup. | LOW | If cleanup runs as script/migration, log/count removed jobs by city/status before/after. Not a full UI, but a clear operational output. |
 
 ### Anti-Features (Commonly Requested, Often Problematic)
 
@@ -51,168 +49,161 @@ Features that seem good but create problems.
 
 | Feature | Why Requested | Why Problematic | Alternative |
 |---------|---------------|-----------------|-------------|
-| **Auto-publish Instagram on job approval by default** | "One click does everything." | Risky when image/caption/account may be unready; Instagram has stricter media constraints than Facebook text posts. Can create failed/low-quality posts. | Per-vaga toggle + explicit review state. If auto-publish ever added later, gate on all validations passing. |
-| **Reusing Facebook caption unchanged** | Seems efficient; one draft for all platforms. | Facebook draft may include clickable-style link CTA, different length target (~700), fewer hashtags, and formatting assumptions. Instagram needs "link na bio" and has different constraints. | Separate Instagram caption field prefilled from job data, optionally "Copy from Facebook" action. |
-| **Posting external URL directly in caption as primary CTA** | URL is easy to include. | Instagram captions are not clickable; users can't tap through. Creates friction and confusion. | CTA "link na bio"; keep canonical job URL in profile/site flow. If URL included, treat as plain text secondary info. |
-| **Stories/Reels/carousel/video in same milestone** | "Instagram means all formats." | Different media specs, containers, UX, and failure modes; explodes scope. Current need is feed image post for job card. | Single-image feed post only. Document others as out of scope. |
-| **Scheduling UI for Instagram** | Facebook has schedule/publish-now concepts; parity feels nice. | Milestone explicitly out of scope; adds time zone, queue, edit-after-schedule, and worker complexity. | Publish-now only (or inherit only if already trivial, but do not add new scheduling product surface). Keep schema extensible only if cheap. |
-| **In-app Instagram analytics/comments/DM inbox** | Feels like "complete social management". | Large API/scope/permissions surface; not core to job discovery. | Store permalink and publish status only; use native Instagram/Meta tools for engagement. |
-| **Multiple Instagram accounts / account picker** | Agencies want it. | Conflicts with single-admin, single-page operating model and adds token/page/account selection complexity. | One IG business/creator account linked to selected Facebook Page. |
-| **Silent image auto-crop without preview** | Makes uploads "just work". | Can cut off job title/salary/CTA in generated/uploaded image; damages trust. | Enforce supported aspect ratios/templates (4:5 or 1:1), preview final render, reject or require adjustment when unsafe. |
-| **Auto-retry ambiguous publishes aggressively** | Retries feel resilient. | Instagram container/publish ambiguity can create duplicate posts; duplicates are painful to clean up manually. | Mark ambiguous, block auto-retry, require admin check/permalink confirmation before manual retry. |
+| **Auto-publish social drafts when ready** | “If draft is filled and ready, just publish.” | Violates review-first safety; accidental posts, wrong copy/image/timing; conflicts with existing site-first/best-effort approval model. | Auto-fill draft only; require explicit admin review/approve/publish action. |
+| **Backfill all existing salaries to “A combinar”** | Seems consistent. | Milestone explicitly says “sem backfill em vagas existentes”; historical data mutation is unnecessary and may misrepresent old records. | Apply default only on new extraction and on edit/save/review touchpoints. |
+| **Complex city remap/migration UI** | “Let admin remap old cities to new ones.” | New whitelist is a different geographic scope (RMC interior SP), not a rename of old capitals; remap guesses wrong city. Adds UI/logic for one-time cleanup. | Simplest path: remove jobs outside whitelist via controlled cleanup script/migration with clear logging. |
+| **Silent auto-overwrite of admin-edited social drafts** | Keep drafts “fresh”. | Destroys manual curation; admin loses edits/regenerations. | Only auto-prefill when no draft exists, or when draft is empty/system-generated and explicitly safe to refresh; never overwrite user-edited non-empty draft without explicit action. |
+| **Block Facebook draft when Instagram not ready (or vice versa)** | Simplifies UI. | Regresses v1.5 isolation principle; one platform’s readiness should not block other platform draft/edit/review. | Independent per-platform readiness/tag/disabled publish state; keep drafts visible/editable where safe. |
+| **Global “Voltar” browser-history behavior** | Easy to implement with `router.back()`. | Unpredictable: may send admin to login, external page, or prior filtered state. | Explicit link to `/admin` with fixed label `Voltar para Painel admin`. |
 
 ## Feature Dependencies
 
 ```
-[Existing Meta OAuth + connected Facebook Page]
-    └──requires──> [Instagram-capable account discovery]
-                       └──requires──> [IG User ID resolution/storage]
-                                          └──requires──> [Instagram publish capability]
+[City whitelist constants update]
+    └──requires──> [Frontend city options/slugs/labels update]
+    └──requires──> [Backend city aliases/resolve_city/ACTIVE order update]
+    └──requires──> [Extraction ALLOWED_CITIES/CITY_MAP update]
+    └──requires──> [Chat/intent city whitelist + tests update]
 
-[Existing Review Dialog + Social Draft pattern]
-    └──requires──> [Instagram section in review]
-                       ├──requires──> [Instagram caption draft model/UI]
-                       ├──requires──> [Image asset selection/generation/preview]
-                       └──requires──> [Per-platform validation]
+[Out-of-whitelist job cleanup]
+    └──requires──> [New whitelist finalized]
+    └──requires──> [FK/cascade awareness for social_posts/logs/media]
+    └──enhances──> [Public/admin city filter consistency]
 
-[Image public URL accessible by Meta]
-    └──requires──> [Generated card storage/serving OR uploaded asset hosting]
-                       └──requires──> [Instagram container creation (image_url)]
+[Social draft auto-fill on extract/create reviewed job]
+    └──requires──> [Existing social draft upsert/generation services]
+    └──requires──> [Platform readiness sources (Meta/FB status, IG readiness)]
+    └──requires──> [Clear definition of "criar vaga revisada" trigger point]
+    └──conflicts──> [Auto-overwrite admin-edited drafts]
 
-[Instagram container creation]
-    └──requires──> [Container status check when needed]
-                       └──requires──> [media_publish]
-                                          └──requires──> [Permalink/ID capture + status persist]
+[Readiness-aware disabled draft with tag/indicator]
+    └──requires──> [Social draft auto-fill or existing draft display]
+    └──requires──> [Per-platform readiness state in review/admin UI]
+    └──enhances──> [Independent FB/IG publish safety]
 
-[Existing async worker/retry/idempotency pattern]
-    └──enhances──> [Instagram independent publish pipeline]
-                       └──requires──> [Provider-aware social_posts/social_post_logs]
-
-[Per-platform status model]
-    └──requires──> [ReviewRow badge + EditJobDialog status panels per provider]
-
-[Facebook publish flow] ──must remain independent of──> [Instagram publish flow]
-[Clickable link CTA] ──conflicts with──> [Instagram caption UX]
-[Ambiguous publish auto-retry] ──conflicts with──> [Duplicate-post safety]
+[Salary default "A combinar"]
+    └──requires──> [Extraction normalization/persistence touchpoint]
+    └──requires──> [JobUpdate/review save normalization touchpoint]
+    └──conflicts──> [Existing-job backfill]
 ```
 
 ### Dependency Notes
 
-- **Instagram section requires existing review flow:** `frontend/app/admin/review/ReviewQueue.tsx`, `ReviewRow.tsx`, and `EditJobDialog.tsx` already own review UX. Instagram should extend these surfaces, not create a parallel review system.
-- **IG publish requires IG User ID from connected Page:** Meta Content Publishing publishes against IG user/media objects. v1.5 must obtain/store the professional IG account linked to the selected Facebook Page while reusing existing token lifecycle.
-- **Image preview/publish requires public URL:** Meta fetches `image_url` from a public server. Local-only paths, auth-protected URLs, or expiring/private blobs will fail. Generated/uploaded assets need a stable public URL strategy.
-- **Independent publish requires provider-aware persistence:** current `social_posts` is effectively one record per job/provider concept; schema already has `provider` and unique `(job_id, provider)`. v1.5 should extend this pattern, not overload a single Facebook row with Instagram fields.
-- **Per-platform status requires API/UI contract changes:** `getSocialStatus`, `SocialPostStatusItem`, and review badges are Facebook-shaped (`provider: "facebook"`, single status). v1.5 needs platform-specific or multi-provider status responses.
-- **Facebook flow must remain independent:** approval/site publish remains source of truth; social publishing for each platform is best-effort/async and isolated. Regression protection is a table stake.
+- **City whitelist update requires all city sources:** There are at least two canonical sources today (`frontend/lib/cities.ts`, `backend/app/services/cities.py`) plus extraction-specific `ALLOWED_CITIES/CITY_MAP` in `backend/app/services/extraction/extractor.py`. Missing one causes UI/API/extraction drift.
+- **Cleanup requires FK awareness:** `social_posts`, `social_post_logs`, `social_media_assets`, and publish pipeline records may reference jobs. Simplest cleanup must still be safe; verify cascade/delete order before implementation.
+- **Social auto-fill requires trigger clarity:** Milestone says “ao extrair/criar vaga revisada”. Extraction trigger is clear (`/api/v1/admin/extract` creates rows). “Criar vaga revisada” needs confirmation during requirements/planning: it may mean creating/saving a job in review, approving/editing a reviewed job, or another admin action. Do not guess; make trigger explicit.
+- **Readiness-aware draft conflicts with blind auto-enable:** Draft can be prefilled but publish must remain disabled/tagged when not ready. `publish_enabled` and readiness gates already exist for IG; Facebook readiness/connection needs equivalent clear indicator.
+- **Salary default conflicts with backfill:** Existing rows must remain unchanged unless touched by the specified edit/save/review flows.
 
 ## MVP Definition
 
-### Launch With (v1)
+### Launch With (v1.6)
 
-Minimum viable for v1.5 — what's needed to validate "approved job can also be published to Instagram safely".
+Minimum viable milestone — what’s needed to satisfy the stated v1.6 outcome.
 
-- [ ] **Instagram review section with per-vaga toggle** — admin can decide per job; no hidden auto-posting.
-- [ ] **Editable Instagram caption prefilled from job data** — fast workflow, admin control preserved.
-- [ ] **Caption constraints UX: 2200 counter + 30-hashtag warning + no-clickable-link CTA** — prevents common platform-specific failures and misleading copy.
-- [ ] **Mandatory image with preview** — satisfies IG Content Publishing requirement; admin sees final media.
-- [ ] **Generated fallback card (1080x1080 or 1080x1350 JPEG, public URL)** — ensures image is always possible even without logo/upload. Origin can remain open, but fallback must exist.
-- [ ] **IG account linkage using existing Meta connection** — resolve/store IG user ID from linked Page; block with actionable state if unavailable.
-- [ ] **Async independent publish pipeline** — separate provider execution/retry/idempotency; Facebook unaffected.
-- [ ] **Per-platform status, error, retry, permalink/ID persistence** — admin can trust what happened on each platform.
+- [ ] **Back-to-admin button on 4 screens** — explicit navigation consistency requested by milestone.
+- [ ] **City whitelist replaced end-to-end** — new allowed cities only: Santa Bárbara d’Oeste, Americana, Sumaré, Nova Odessa.
+- [ ] **Out-of-whitelist existing jobs removed by simplest safe path** — data matches new rule; cleanup is deterministic and documented.
+- [ ] **Social drafts auto-filled on defined trigger(s)** — FB/IG draft prefill happens automatically at required point(s), with no auto-publish.
+- [ ] **Readiness-aware disabled state + tag/indicator** — draft kept, but platform-not-ready state is visible and blocks publish action for that platform only.
+- [ ] **Salary defaults to “A combinar” on new extraction and edit/save/review** — missing salary normalized at required touchpoints; no backfill.
 
-### Add After Validation (v1.x)
+### Add After Validation (v1.6.x)
 
-- [ ] **Image source options beyond fallback (logo/upload)** — add when template quality or branding needs are confirmed; requires asset management/validation.
-- [ ] **"Copy from Facebook" / "Regenerate Instagram caption" actions** — convenience after base flow is stable.
-- [ ] **Better preflight diagnostics** — aspect-ratio checker, hashtag parser details, token expiry warning banner, rate-limit countdown.
+Features to add once core is working.
+
+- [ ] **Cleanup dry-run/report command** — trigger: operator wants confidence before/after destructive city cleanup.
+- [ ] **Shared admin back-nav component used by all admin pages** — trigger: more admin screens added or styling drift appears.
 
 ### Future Consideration (v2+)
 
-- [ ] **Scheduling** — explicitly out of scope for v1.5; adds queue/time UX complexity.
-- [ ] **Stories/Reels/carousel/multi-image** — different media products and review UX.
-- [ ] **Analytics/engagement sync** — requires extra permissions, storage, and product surface.
-- [ ] **Multi-account / multi-page Instagram selection** — conflicts with current single-admin/simple model.
+Features to defer until product-market fit is established.
+
+- [ ] **Admin-configurable city whitelist** — defer because current scope is fixed regional whitelist; config UI adds governance/validation complexity.
+- [ ] **Bulk draft regeneration policies** — defer because auto-fill + manual regenerate already cover core workflow; policy engine is premature.
 
 ## Feature Prioritization Matrix
 
 | Feature | User Value | Implementation Cost | Priority |
 |---------|------------|---------------------|----------|
-| Per-platform independent status model | HIGH | HIGH | P1 |
-| Instagram section in review + per-vaga toggle | HIGH | MEDIUM | P1 |
-| Editable caption + prefill | HIGH | MEDIUM | P1 |
-| 2200 char counter + 30 hashtag warning + link-na-bio helper | HIGH | LOW | P1 |
-| Mandatory image validation + preview | HIGH | MEDIUM | P1 |
-| Generated fallback card + public hosting | HIGH | HIGH | P1 |
-| IG user ID resolution/storage from linked Page | HIGH | MEDIUM | P1 |
-| Async publish + retry/idempotency + ambiguity guard | HIGH | HIGH | P1 |
-| Permalink/external ID/timestamps/error persistence | HIGH | MEDIUM | P1 |
-| Image upload/logo source options | MEDIUM | HIGH | P2 |
-| Caption quality helpers/suggestions | MEDIUM | LOW | P2 |
-| Rate-limit countdown UI | MEDIUM | MEDIUM | P2 |
-| Scheduling/Stories/Reels/analytics | LOW (for this milestone) | HIGH | P3 |
+| Back-to-admin button on 4 screens | HIGH | LOW | P1 |
+| City whitelist end-to-end replacement | HIGH | MEDIUM | P1 |
+| Out-of-whitelist job cleanup (simplest safe path) | HIGH | MEDIUM | P1 |
+| Salary “A combinar” on new extraction | HIGH | LOW | P1 |
+| Salary “A combinar” on edit/save/review | HIGH | LOW | P1 |
+| Social draft auto-fill on defined trigger(s) | HIGH | MEDIUM | P1 |
+| Readiness-aware disabled draft tag/indicator | HIGH | MEDIUM | P1 |
+| Idempotent no-overwrite auto-fill guard | MEDIUM | MEDIUM | P1 |
+| Cleanup dry-run/report | MEDIUM | LOW | P2 |
+| Shared admin back-nav component | LOW | LOW | P3 |
 
 **Priority key:**
 - P1: Must have for launch
 - P2: Should have, add when possible
 - P3: Nice to have, future consideration
 
-## Detailed Expectations
-
-### Caption Review ("done" looks like)
-
-- Admin sees an **Instagram caption** field in review, separate from Facebook text.
-- Field is **prefilled** from job data when empty/generated; admin can edit freely before publish.
-- UI shows **live `N/2200` character count**; at >2200, publish is blocked and error is specific.
-- UI shows **hashtag count warning when >30**; warning is visible before publish, not only after API error.
-- Helper copy makes clear: **Instagram caption links are not clickable**; CTA should direct to "link na bio" (or equivalent). Any URL shown is plain text, not a primary clickable CTA expectation.
-- Caption used for publish is the **saved/approved Instagram draft caption**; persisted for audit/debug.
-- Empty caption or invalid caption state prevents Instagram publish but should not corrupt Facebook draft.
-
-### Image Handling ("done" looks like)
-
-- Instagram publish cannot proceed without an image.
-- Admin can see **image preview** for the exact asset intended for publish.
-- v1.5 has at least one reliable path: **generated fallback card** (1080x1080 or 1080x1350, JPEG) rendered from job data and served by a **public URL accessible by Meta**.
-- Image validation covers platform basics before send: JPEG/acceptable format, accessible public URL, supported aspect ratio (4:5 to 1.91:1 for feed image), and file size guard (8MB max).
-- Image origin/provenance is recorded (generated/upload/logo/template) for debugging.
-- If image hosting/URL is temporary, it must remain accessible long enough for Meta fetch/container processing; do not use auth-gated or localhost URLs.
-
-### Publish Status ("done" looks like)
-
-- Review row and review dialog show **Instagram status independently** from Facebook.
-- Status model covers at least: not configured/not enabled/no draft, draft/ready, publishing, published, failed, blocked-needs-action (e.g., reconnect/rate limit/manual check).
-- Published state shows **published timestamp** and **permalink** when available; otherwise external ID and honest fallback message.
-- Failed state shows **safe, actionable error** (pt-BR), no raw tokens/secrets/provider dumps.
-- `publishing` is visually in-progress and not retryable.
-- Status refresh after retry/publish reflects latest persisted state; no stale "published" or "failed" badge after action.
-
-### Error Recovery ("done" looks like)
-
-- **Transient errors** (network/5xx/temporary) use bounded retry/backoff and surface "nova tentativa automática" when applicable.
-- **Rate limit / daily limit reached** is surfaced clearly; auto-retry waits for window or blocks with explicit next-eligible timing/message. Do not hammer API.
-- **Token/permission/account linkage errors** become blocked/reconnect-needed with CTA to Integrations; no silent failure.
-- **Media/container errors** (bad image URL, fetch failed, invalid aspect ratio, processing error) are shown as actionable content/media errors.
-- **Ambiguous publish outcome** (timeout after publish call, uncertain container/publish state) is marked for manual verification; no automatic duplicate retry.
-- Retry action is idempotent and disabled when not eligible. Manual retry creates/uses safe path that checks existing external ID/permalink before republishing.
-
 ## Competitor Feature Analysis
 
-| Feature | Common Job/Social Admin Tools | Existing EmpregaNoix Facebook Flow | Our Approach (v1.5) |
-|---------|-------------------------------|------------------------------------|---------------------|
-| Multi-platform review | Separate tabs/platform cards with per-network status | Single Facebook draft/status in review dialog | Add Instagram as parallel section in same review dialog; keep per-platform status independent. |
-| Caption editing | Editable per-platform caption with counters/warnings | Editable Facebook text, ~700 char guidance | Instagram-specific caption editor: 2200 counter, 30-hashtag warning, "link na bio" CTA guidance. |
-| Media handling | Upload/library + preview; required for IG | Facebook flow is text/link oriented | Make image mandatory for Instagram; provide generated fallback card + preview + public URL. |
-| Publish status | Per-network badges, timestamps, link to post | `SocialPostStatusItem` for Facebook | Extend status model to provider-aware/per-platform items with permalink/ID/error/retry state. |
-| Error recovery | Retry, reconnect, rate-limit messaging | Retry/backoff/idempotency/blocked reasons exist | Reuse pattern, add Instagram-specific media/rate-limit/ambiguity handling and duplicate-post safety. |
+| Feature | Competitor A | Competitor B | Our Approach |
+|---------|--------------|--------------|--------------|
+| Admin back navigation | Generic admin dashboards (Django Admin / Retool-style) provide breadcrumbs/back links | Simple internal tools often rely on browser back only | Use explicit `Voltar para Painel admin` link to `/admin` on the 4 named screens; predictable, no history surprises. |
+| Geographic scope control | Job boards usually have broad city catalogs/autocomplete | Local boards often hardcode a service area | Keep strict whitelist, but replace with the 4 requested RMC cities; enforce in extraction, validation, UI, and filters. |
+| Social draft assistance | Social schedulers (Buffer/Hootsuite patterns) auto-generate drafts but gate publishing by account connection | Manual-only posting tools avoid drafts entirely | Auto-fill FB/IG drafts for admin speed, but keep drafts non-publishing and block per-platform actions when not ready, with clear tag/indicator. |
+| Missing salary handling | Many job boards show “Não informado”/“A combinar” | Some hide salary entirely | Normalize missing salary to `A combinar` at extraction/edit/save/review touchpoints; no historical backfill. |
+
+## Detailed Behavior Notes
+
+### 1) Admin “Voltar para Painel admin”
+
+- **Screens:** `/admin/paste` (Colar vagas), `/admin/review` (Revisar vagas), `/admin/social-posts` (Publicações no Facebook), `/admin/integracoes` (Integrações).
+- **Label/destination:** exact intent is clear from milestone: label “Voltar para Painel admin”, destination `/admin`.
+- **Placement:** should be visible near top of page content (before/near H1) or another consistent location; avoid burying below fold on mobile. `AdminChrome` already has header nav links, but milestone asks for button on these screens — satisfy explicitly.
+- **A11y:** keyboard reachable, visible focus, adequate contrast on dark admin theme, no icon-only control.
+- **Edge cases:** do not show on `/admin/login`; `/admin` dashboard itself does not need it.
+
+### 2) City Whitelist Restriction + Cleanup
+
+- **New whitelist:** Santa Bárbara d’Oeste, Americana, Sumaré, Nova Odessa. No Remoto/SP/RJ/BH in the new set (per milestone scope).
+- **Normalization:** accept obvious accent/case/hyphen/spacing variants and map to canonical accented names. Store canonical DB value consistently.
+- **Extraction:** `ALLOWED_CITIES`/`CITY_MAP`/`normalize_city` must move to new set. Unknown/out-of-whitelist cities should become `needs_review` with reason (existing D-06 behavior), not discarded solely for city unless existing rules require.
+- **Admin edit validation:** `JobUpdate.city` currently resolves through `resolve_city`; invalid city should return clear validation error.
+- **Public/UI:** city filters, slugs, labels, sort/order, and any empty-state copy must reflect only the 4 cities. Public filter should only expose active/published cities as it does today, but within the new whitelist.
+- **Cleanup (simplest path):** remove existing jobs outside whitelist. “Simplest” should prefer a deterministic one-off backend operation (migration or script/runbook command) over new admin UI. Verify dependent rows: social posts/logs/media/assets and any FK behavior. Cleanup must not touch jobs inside whitelist.
+- **Edge cases:** jobs with old slug/canonical values, null/blank city (should not exist given model), city stored with unexpected spacing/case, jobs already published. Decide whether cleanup hard-deletes jobs (aligns with project hard-delete posture) vs marks invalid; milestone says “removidas”, favor hard delete with cascade safety.
+
+### 3) Social Draft Auto-Fill with Readiness
+
+- **Trigger stated:** “ao extrair/criar vaga revisada”. Extraction trigger maps to existing extract flow that creates pending/needs_review jobs. “Criar vaga revisada” should be confirmed in planning; likely means when job is created/reviewed in admin review flow (or saved/approved context). Implementation must not guess — define exact trigger(s) in requirements/plan.
+- **Platforms:** Facebook and Instagram independently. Both drafts prefilled.
+- **Readiness respected:** if platform not ready, keep draft but disable publish/post action with visible tag/indicator. “Not ready” should be per platform and actionable.
+- **Facebook readiness:** depends on Meta connection/page/token state; existing integrations and social status surfaces should be reused.
+- **Instagram readiness:** existing `MetaInstagramReadiness` states include `ready`, `not_connected`, `missing_linkage`, `missing_permissions`, `needs_reconnect`, `unknown`. UI already shows readiness in Integrations; review flow should surface clear tag/indicator.
+- **Draft lifecycle:** do not overwrite admin-edited drafts silently. Do not auto-dispatch. Do not mark as scheduled/published. Preserve `publish_enabled` semantics (IG has explicit field; FB behavior should be checked).
+- **Edge cases:** extraction creates many jobs at once (bulk) — auto-fill should be efficient and failure-tolerant (draft prefill failure must not fail extraction save). Jobs with missing required social fields; IG media not prepared yet; FB link/SITE_PUBLIC_URL issues; readiness unknown/transient.
+
+### 4) Salary Default “A combinar”
+
+- **Scope:** new extraction and edit/save/review. No backfill.
+- **Normalization rule:** treat `None`, empty string, whitespace-only as missing => `A combinar`. Preserve meaningful explicit values (including “A combinar”, ranges, “R$ ...”).
+- **Touchpoints:** extraction row construction (`extract.py` / extractor/candidate normalization), admin job update schema or CRUD path, review edit/save flow, any create/review endpoint that persists salary. Ensure Pydantic schema and DB width (`String(80)`) accept value.
+- **UX:** edit form may show “A combinar” as prefilled value; admin can replace it. Avoid re-emptying on save.
+- **Edge cases:** salary with only punctuation/spaces, very long salary clipped by extractor (should still result in valid value; if clipped to empty unlikely), copy/paste from extraction, jobs previously saved with null remain null until touched by in-scope flows.
 
 ## Sources
 
-- [Meta - Instagram Platform Content Publishing](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/content-publishing) — HIGH, official docs fetched 2026-11-23. Confirms image/video container + publish flow, public media hosting, rate limit (100 API-published posts/24h), container publish troubleshooting.
-- [Meta - IG User Media endpoint](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media) — HIGH, official docs fetched 2026-11-23. Confirms image specs (JPEG, 8MB, 4:5-1.91:1, 320-1440 width), caption limits (2200 chars, 30 hashtags, 20 @tags), required permissions, alt_text, container creation fields, status/error behavior.
-- [Meta - IG Container endpoint](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-container) — MEDIUM, referenced by docs; should be rechecked during implementation for `status_code` polling semantics. 
-- Existing codebase patterns (HIGH for project fit): `frontend/app/admin/review/EditJobDialog.tsx`, `frontend/app/admin/review/ReviewQueue.tsx`, `frontend/components/admin/ReviewRow.tsx`, `frontend/app/admin/social-posts/SocialPostsClient.tsx`, `backend/app/models/social_post.py`, `backend/app/schemas/social_posts.py`, `backend/app/crud/social_posts.py`, `backend/app/services/social/publish_pipeline.py`, `backend/app/services/social/types.py`.
-- Project constraints: `.planning/PROJECT.md` v1.5 scope/guardrails.
+- `.planning/PROJECT.md` — milestone v1.6 goal, target features, constraints, key decisions (HIGH)
+- `.planning/STATE.md` — current milestone state and carry-over context (HIGH)
+- `frontend/app/admin/page.tsx` — admin dashboard cards/links (HIGH)
+- `frontend/app/admin/layout.tsx`, `frontend/components/admin/AdminChrome.tsx` — admin shell/nav behavior (HIGH)
+- `frontend/app/admin/paste/page.tsx`, `frontend/app/admin/review/page.tsx`, `frontend/app/admin/social-posts/page.tsx`, `frontend/app/admin/integracoes/page.tsx` — target screen structure (HIGH)
+- `frontend/lib/cities.ts`, `backend/app/services/cities.py` — current city whitelist/aliases/slugs (HIGH)
+- `backend/app/services/extraction/extractor.py`, `backend/app/api/v1/extract.py` — extraction normalization, D-06 city behavior, persistence flow (HIGH)
+- `backend/app/schemas/job.py`, `backend/app/models/job.py` — salary/city/contact schema constraints (HIGH)
+- `backend/app/api/v1/admin.py` — approve, social draft generate/save/status, IG readiness/media validation, publish flow (HIGH)
+- `backend/app/services/social/post_generation.py` — FB/IG draft generation and template behavior (HIGH)
+- `backend/app/services/social/instagram_readiness.py` — IG readiness states/messages (HIGH)
+- `.planning/research/SUMMARY.md`, `.planning/research/STACK.md`, `.planning/research/FEATURES.md`, `.planning/research/ARCHITECTURE.md` — prior v1.5 research patterns (MEDIUM, background context)
 
 ---
-*Feature research for: EmpregaNoix v1.5 Instagram publishing integration in review stage*
-*Researched: 2026-11-23*
+*Feature research for: v1.6 Ajustes Admin, Cidades e Social*
+*Researched: 2026-11-29*
