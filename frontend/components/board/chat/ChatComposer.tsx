@@ -3,10 +3,10 @@
 import { useState } from "react";
 
 const EXAMPLES = [
-  "Dev pleno em São Paulo",
-  "Frontend React remoto",
-  "Estágio em marketing digital em SP",
-  "Analista de dados em BH ou remoto",
+  "Dev pleno em Americana",
+  "Frontend React em Nova Odessa",
+  "Analista de dados em Sumaré",
+  "Estágio em marketing digital em Santa Bárbara d'Oeste",
 ] as const;
 
 interface ChatComposerProps {
@@ -80,7 +80,7 @@ export function ChatComposer({
               submit(draft);
             }
           }}
-          placeholder="Descreva a vaga que você procura (ex.: cargo, cidade, remoto)..."
+          placeholder="Descreva a vaga que você procura (ex.: cargo, cidade)..."
           className="min-h-[44px] w-full resize-none rounded-lg border border-line-strong bg-canvas px-3 py-2 text-base text-fg placeholder:text-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft disabled:cursor-not-allowed disabled:opacity-60"
         />
         <button
