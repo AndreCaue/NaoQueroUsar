@@ -65,6 +65,7 @@
   3. Jobs previously stored outside the new whitelist are absent from the database after a deterministic cleanup, with auditable pre/post counts and FK/cascade-safe execution.
   4. Automated tests and fixtures covering city normalization, filters, intent/chat, and extraction reflect only the 4-city whitelist.
 **Plans**: TBD
+**Operational handoff:** CITY-02 cleanup migration/test ready; target-environment execution evidence still PENDENTE in `34-CLEANUP-EVIDENCE.md` (D-18/D-21/D-22).
 **UI hint**: yes
 **Research flags / Open questions**:
 - Audit all `jobs` FK dependents before deletion (known: `social_posts.job_id` cascades); include dependent cleanup/order in Alembic migration if needed.

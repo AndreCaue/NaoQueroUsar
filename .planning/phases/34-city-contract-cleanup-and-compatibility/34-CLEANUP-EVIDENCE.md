@@ -2,9 +2,24 @@
 
 ## Scope
 - Remoção determinística de jobs com `city` fora da whitelist canônica v1.6: {Americana, Nova Odessa, Santa Bárbara d'Oeste, Sumaré}.
-- Abrange **todos os status** (`published`, `pending`, `needs_review`, `invalid`) conforme D-04.
+- Abrange todos os status (`published`, `pending`, `needs_review`, `invalid`) conforme D-04.
 - Executada via migração Alembic de dados determinística (D-01), sem SQL manual ad-hoc.
 - Cascatas FK aceitas e documentadas: `social_posts.job_id -> jobs.id ON DELETE CASCADE`, `social_media_assets.job_id -> jobs.id ON DELETE CASCADE`, `social_post_logs` cascateia via `social_posts` (D-03).
+
+## Operational Handoff (D-18/D-21/D-22)
+- Status operacional: PENDENTE execução real no ambiente alvo (não fabricado pelo agente).
+- Code/test ready: SIM (migration determinística + teste DB-backed passaram).
+- Target-env execution: PENDENTE (obrigatória para fechamento operacional CITY-02).
+- v1.6 milestone closure: NÃO bloqueado por esta execução pendente, desde que handoff aceito (D-21).
+
+Checklist (operador):
+- [ ] Backup/snapshot confirmado conforme política operacional
+- [ ] Executar `cd backend && alembic upgrade head` no ambiente alvo
+- [ ] Capturar blocos completos `[CITY-34 CLEANUP PRE]` e `[CITY-34 CLEANUP POST]`
+- [ ] Preencher ambiente, timestamp UTC, operador
+- [ ] Preencher contagens pré/pós por city,status, Remoto, social_posts, social_media_assets
+- [ ] Confirmar remaining_outside_whitelist=0 e cidades distintas restantes vazias
+- [ ] Atualizar Execution Record com evidência real
 
 ## Whitelist (canonical)
 | Ordem (pt-BR) | Cidade canônica | Slug |
@@ -17,22 +32,22 @@
 ## Pre-cleanup inventory (run context)
 > Preencher com os números reais ao executar a migration no ambiente alvo. Fonte: blocos `[CITY-34 CLEANUP PRE]` do output Alembic.
 
-- **Ambiente:** _PENDENTE (preencher ao executar)_
-- **Timestamp (UTC):** _PENDENTE_
-- **Operador:** _PENDENTE_
+- **Ambiente:** PENDENTE (preencher ao executar)
+- **Timestamp (UTC):** PENDENTE
+- **Operador:** PENDENTE
 
 ### Contagens por `city,status` (fora da whitelist)
 | city | status | count |
 |---|---:|---:|
-| _PENDENTE_ | _PENDENTE_ | _PENDENTE_ |
+| PENDENTE | PENDENTE | PENDENTE |
 
 ### Totais pré-cleanup
 | Métrica | Valor |
 |---|---:|
-| Total jobs fora da whitelist | _PENDENTE_ |
-| Contagem `Remoto` (separada, D-08) | _PENDENTE_ |
-| `social_posts` impactados (job_id fora da whitelist) | _PENDENTE_ |
-| `social_media_assets` impactados (job_id fora da whitelist) | _PENDENTE_ |
+| Total jobs fora da whitelist | PENDENTE |
+| Contagem `Remoto` (separada, D-08) | PENDENTE |
+| `social_posts` impactados (job_id fora da whitelist) | PENDENTE |
+| `social_media_assets` impactados (job_id fora da whitelist) | PENDENTE |
 | `social_post_logs` | cascata via `social_posts` (indicador: `social_posts` impactados) |
 
 ## Post-cleanup inventory
@@ -40,12 +55,12 @@
 
 | Métrica | Esperado | Observado |
 |---|---:|---:|
-| Jobs restantes fora da whitelist | 0 | _PENDENTE_ |
-| Cidades distintas restantes fora da whitelist | (vazio) | _PENDENTE_ |
-| Deleção completa | true | _PENDENTE_ |
+| Jobs restantes fora da whitelist | 0 | PENDENTE |
+| Cidades distintas restantes fora da whitelist | (vazio) | PENDENTE |
+| Deleção completa | true | PENDENTE |
 
-- **Timestamp pós-execução (UTC):** _PENDENTE_
-- **Ambiente:** _PENDENTE_
+- **Timestamp pós-execução (UTC):** PENDENTE
+- **Ambiente:** PENDENTE
 
 ## Migration reference
 - Alembic revision: `0009_city_whitelist_cleanup_34`
@@ -59,8 +74,8 @@
 
 ### Pré-requisitos e segurança
 - **Backup/snapshot:** confirmar que existe backup/snapshot do banco alvo conforme política operacional antes da limpeza destrutiva.
-- **Segurança:** não executar contra produção sem backup/aprovação operacional. A migration é **irreversível** (`downgrade()` é no-op); restauração exige backup anterior à execução.
-- **Escopo:** a migration remove jobs com `city` fora da whitelist canônica em **todos os status** (D-04). Sem remapeamento/backfill.
+- **Segurança:** não executar contra produção sem backup/aprovação operacional. A migration é irreversível (`downgrade()` é no-op); restauração exige backup anterior à execução.
+- **Escopo:** a migration remove jobs com `city` fora da whitelist canônica em todos os status (D-04). Sem remapeamento/backfill.
 
 ### Comando de execução
 ```bash
@@ -68,8 +83,8 @@ cd backend && alembic upgrade head
 ```
 
 ### Marcadores de log esperados
-- `[CITY-34 CLEANUP PRE]` — inventário determinístico pré-delete (contagens por `city,status`, total fora da whitelist, contagem `Remoto` D-08, impactos `social_posts`/`social_media_assets`, `social_post_logs` cascata via social_posts).
-- `[CITY-34 CLEANUP POST]` — resumo pós-delete.
+- `[CITY-34 CLEANUP PRE]` - inventário determinístico pré-delete (contagens por `city,status`, total fora da whitelist, contagem `Remoto` D-08, impactos `social_posts`/`social_media_assets`, `social_post_logs` cascata via social_posts).
+- `[CITY-34 CLEANUP POST]` - resumo pós-delete.
 
 ### Condição pós-execução esperada
 - `remaining_outside_whitelist=0`
@@ -78,20 +93,7 @@ cd backend && alembic upgrade head
 
 ### Captura de evidência (obrigatória)
 1. Copiar/colar os blocos completos `[CITY-34 CLEANUP PRE]` e `[CITY-34 CLEANUP POST]` (ou resumo fiel contendo todas as contagens) neste arquivo.
-2. Preencher campos reais após execução:
-   - **Ambiente**
-   - **Timestamp (UTC)**
-   - **Operador**
-   - Tabela `city,status,count` (pré-cleanup)
-   - **Total jobs fora da whitelist**
-   - **Contagem `Remoto` (D-08)**
-   - **`social_posts` impactados**
-   - **`social_media_assets` impactados**
-   - **Jobs restantes fora da whitelist** (esperado 0, observado real)
-   - **Cidades distintas restantes** (esperado vazio)
-   - **Deleção completa**
-   - **Timestamp pós-execução**
-   - **Ambiente pós-execução**
+2. Preencher campos reais após execução: Ambiente, Timestamp (UTC), Operador, tabela city/status/count, totais, impactos sociais, e resultados pós-execução.
 3. Atualizar o `## Execution Record` com status/nome do operador/revisor.
 
 ## Execution Record
@@ -100,7 +102,6 @@ cd backend && alembic upgrade head
 - Reviewed by: PENDENTE
 
 ## Notes
-- **Irreversível:** `downgrade()` é no-op. Restaurar linhas removidas requer backup do banco anterior à execução.
-- **Sem remapeamento/backfill:** nenhuma cidade antiga foi mapeada para as 4 novas; linhas fora da whitelist foram removidas.
-- **Cascatas aceitas:** impactos em `social_posts`, `social_post_logs` (via `social_posts`) e `social_media_assets` foram inventariados antes do delete e devem ser registrados com os números reais.
-- **Evidência obrigatória:** após executar em ambiente alvo, copiar/resumir o output `[CITY-34 CLEANUP PRE/POST]` neste arquivo, preenchendo timestamp e ambiente.
+- Irreversível: `downgrade()` é no-op. Restaurar linhas removidas requer backup do banco anterior à execução.
+- Sem remapeamento/backfill: nenhuma cidade antiga foi mapeada para as 4 novas; linhas fora da whitelist foram removidas.
+- Evidência obrigatória: após executar em ambiente alvo, preencher este arquivo com output real `[CITY-34 CLEANUP PRE/POST]`.

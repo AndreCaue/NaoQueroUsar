@@ -4,8 +4,8 @@ milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
 status: executing
 stopped_at: Phase 34 context updated (gap closure/handoff decisions)
-last_updated: "2026-11-29T23:33:47.822Z"
-last_activity: 2026-11-29 -- Phase 34 planning complete
+last_updated: "2026-11-29T23:36:25.023Z"
+last_activity: 2026-11-29 -- Phase 34 execution started
 progress:
   total_phases: 4
   completed_phases: 2
@@ -21,14 +21,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-29)
 
 **Core value:** Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos — sem cadastro, sem login, sem fricção.
-**Current focus:** Phase 35 complete — next: Phase 34 (city-contract-cleanup-and-compatibility) or Phase 36 per dependency order
+**Current focus:** Phase 34 — city-contract-cleanup-and-compatibility
 
 ## Current Position
 
-Phase: 35 (salary-default-normalization) — COMPLETE
-Plan: 1 of 1 complete
-Status: Ready to execute
-Last activity: 2026-11-29 -- Phase 34 planning complete
+Phase: 34 (city-contract-cleanup-and-compatibility) — EXECUTING
+Plan: 1 of 2
+Status: Executing Phase 34
+Last activity: 2026-11-29 -- Phase 34 execution started
 
 Progress: [█████░░░░░] 50%
 
@@ -102,7 +102,7 @@ None.
 
 ### Blockers/Concerns
 
-- **Phase 34 CITY-02 operational handoff:** `34-CLEANUP-EVIDENCE.md` ainda PENDENTE de execução real no ambiente alvo. Handoff explícito (D-18/D-20/D-21): não bloqueia fechamento do milestone v1.6, mas cleanup operacional só fecha com evidência real preenchida (PRE/POST logs, contagens por cidade/status, Remoto, impacto social, ambiente, timestamp UTC, operador; `remaining_outside_whitelist=0`).
+- **Phase 34 CITY-02 operational handoff:** PENDENTE execu��o real no ambiente alvo; n�o bloqueia fechamento do milestone v1.6 (D-21), mas fechamento operacional CITY-02 exige evid�ncia real em 34-CLEANUP-EVIDENCE.md (PRE/POST, contagens por cidade/status, Remoto, impacto social, ambiente, timestamp UTC, operador; remaining_outside_whitelist=0).
 - **Phase 34 gap-replan decision-coverage override (2026-11-29):** `--gaps` replan criou apenas 34-07/34-08 para gaps remanescentes. Gate 13a reportou 0/25 D-NN citados porque D-01..D-16/D-24/D-25 foram implementados nos planos 34-01..34-06; D-17..D-23 são decisões de handoff/gap parcialmente referenciadas por contexto. Usuário optou por "Proceed anyway"; verify-phase pode re-superficiar.
 - **v1.6 open decisions:** Exact "criar vaga revisada" trigger touchpoints; FB auto-fill generation mode (template preferred vs LLM with strict budget); FB not-ready contract interaction with `publish_enabled`/approve flow; city cleanup FK audit and pre-count/export evidence; salary `exclude_unset`/partial update semantics.
 - **v1.5 open decisions (carry-over, out of v1.6 scope unless pulled in):** Image origin, card format/storage/serving, image generation strategy, and token renewal/alert strategy.
