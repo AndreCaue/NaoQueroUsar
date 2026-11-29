@@ -287,17 +287,19 @@ salary: form.salary.trim() || null,
 | A2 | If extraction previously marked salary as ungrounded/needs_review and normalization fills `"A combinar"`, keeping the needs_review reason is acceptable unless product prefers cleaner reason text. | Architecture Patterns / extractor | Low; may affect test expectations or review UX text detail, but requirement outcome is satisfied. |
 | A3 | No other runtime job-write endpoint exists outside extract/admin update/admin approve; future endpoints are guarded by D-07 note. | Write boundaries | Medium if a hidden write path exists; planner should quickly grep before implementation. |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **How to handle ungrounded-salary needs_review reason when SALR-01 fills `"A combinar"`?**
    - What we know: extractor currently clears ungrounded minor fields to `None` and appends `campo 'salary' não confere com o texto-fonte` [VERIFIED: extractor.py].
    - What's unclear: after normalizing to `"A combinar"`, should that reason remain?
    - Recommendation: preserve needs_review status when other reasons exist; for salary-only ungrounded case, either keep reason with explicit test or suppress only that reason and document behavior. Prefer simplest deterministic behavior and lock with tests.
+   - **RESOLVED:** Keep the outcome deterministic and assert it explicitly in tests. SALR-01 normalization fills missing/blank/ungrounded salary to `"A combinar"` at the extractor write boundary; if normalization changes a needs_review/ungrounded-salary case, tests must lock the chosen behavior (acceptable to remain `save_needs_review` when other needs_review reasons exist). No separate salary-only reason-suppression logic is required unless tests/implementation adopt it explicitly. [Aligned with 35-01-PLAN.md Task 2]
 
 2. **Should normalization helper live in schemas, crud, or a small domain util?**
    - What we know: D-07 allows discretion; boundaries are schema/update, crud/approve, extractor/extraction. [VERIFIED: CONTEXT.md]
    - What's unclear: best location to avoid circular imports.
    - Recommendation: small pure helper in a neutral module (e.g., `app/services/salary.py` or `app/schemas/job.py` local function) imported by schema/crud/extractor as needed; avoid importing FastAPI/router modules.
+   - **RESOLVED:** Apply boundary-local normalization at each write boundary: `JobUpdate` salary field validator in `backend/app/schemas/job.py`, inline missing/blank guard in `backend/app/crud/jobs.py::approve_job`, and inline normalization in `backend/app/services/extraction/extractor.py` after clipping/grounding. No new shared utility module required for Phase 35; future write endpoints must follow the same rule (D-07). [Aligned with 35-01-PLAN.md Tasks 1-2]
 
 ## Environment Availability
 
