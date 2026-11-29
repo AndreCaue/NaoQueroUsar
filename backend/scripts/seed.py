@@ -31,7 +31,7 @@ async def main() -> None:
             requirements="Boa comunicação e disponibilidade para escala.",
             salary="A combinar",
             benefits=None,
-            city="Remoto",
+            city="Americana",
             contact_email=None,
             contact_phone="+55 11 90000-0000",
             status=JobStatus.published,

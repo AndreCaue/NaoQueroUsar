@@ -279,7 +279,7 @@ async def seed_published_job(db_session) -> Job:
         title="Vaga Publicada — Teste",
         company="Empresa A",
         activities="Atividades de teste.",
-        city="Remoto",
+        city="Americana",
         salary="A combinar",
         contact_phone="+55 11 90000-0001",
         status=JobStatus.published,
@@ -396,7 +396,7 @@ async def seed_social_failed_eligible_post(db_session, seed_published_job):
     post = SocialPost(
         job_id=seed_published_job.id,
         provider="facebook",
-        text="Post falhou eleg?vel",
+        text="Post falhou elegível",
         status=SocialPostStatus.failed,
         scheduled_at=datetime.now(timezone.utc) - timedelta(minutes=10),
         attempts=1,
@@ -416,7 +416,7 @@ async def seed_social_failed_ineligible_published_post(db_session, seed_publishe
     post = SocialPost(
         job_id=seed_published_job.id,
         provider="facebook",
-        text="Post j? publicado",
+        text="Post já publicado",
         status=SocialPostStatus.published,
         scheduled_at=datetime.now(timezone.utc) - timedelta(minutes=10),
         attempts=1,

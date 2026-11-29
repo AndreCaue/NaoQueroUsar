@@ -51,8 +51,8 @@ def test_normalize_phone_never_raises_on_garbage():
 # ---------------------------------------------------------------------------
 
 def test_normalize_strips_accents_punct_and_emoji():
-    assert normalize_for_grounding("São Paulo — 📞 ") == "sao paulo"
-    assert normalize_for_grounding("São Paulo — 📞 ") == normalize_for_grounding("sao paulo")
+    assert normalize_for_grounding("Santa Bárbara d'Oeste — 📞 ") == "santa barbara doeste"
+    assert normalize_for_grounding("Santa Bárbara d'Oeste — 📞 ") == normalize_for_grounding("santa barbara doeste")
 
 
 def test_normalize_keeps_contact_and_salary_chars():
@@ -63,7 +63,7 @@ def test_normalize_keeps_contact_and_salary_chars():
 
 
 def test_normalize_is_idempotent():
-    s = normalize_for_grounding("Vaga @urgente!!! R$ 2.500 — São Paulo")
+    s = normalize_for_grounding("Vaga @urgente!!! R$ 2.500 — Americana")
     assert normalize_for_grounding(s) == s
 
 
@@ -163,7 +163,7 @@ GOOD_ROW = {
     "requirements": "Ensino médio.",
     "salary": "R$ 2.000",
     "benefits": "VR, VT",
-    "city": "São Paulo",
+    "city": "Americana",
     "contact_email": "rh@empresa.com",
     "contact_phone": "+5511912345678",
 }
@@ -176,7 +176,7 @@ def test_extracted_job_raw_accepts_valid_row():
 
 
 def test_extracted_job_raw_accepts_nullable_fields_absent_from_dict():
-    row = ExtractedJobRaw.model_validate({"title": "Vaga", "city": "Remoto"})
+    row = ExtractedJobRaw.model_validate({"title": "Vaga", "city": "Sumaré"})
     assert row.company is None
 
 
@@ -193,8 +193,8 @@ def test_extracted_job_raw_rejects_extra_key():
 
 def test_job_candidate_adds_provenance_fields():
     cand = JobCandidate.model_validate(
-        {**GOOD_ROW, "source_snippet": "…ligar 91234-5678", "raw_city": "SÃO PAULO"}
+        {**GOOD_ROW, "source_snippet": "…ligar 91234-5678", "raw_city": "AMERICANA"}
     )
     assert cand.source_snippet == "…ligar 91234-5678"
-    assert cand.raw_city == "SÃO PAULO"
+    assert cand.raw_city == "AMERICANA"
     assert cand.title == GOOD_ROW["title"]

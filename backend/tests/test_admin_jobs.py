@@ -44,13 +44,13 @@ async def _login(client, admin_password="test-password"):
 
 @pytest.mark.asyncio
 async def test_list_pending(client, db_session, admin_password):
-    """GET /api/v1/admin/jobs?status=pending lists pending jobs."""
+    """GET /api/v1/admin/jobsstatus=pending lists pending jobs."""
     token = await _login(client, admin_password)
     # Seed 2 pending jobs
     for i in range(2):
         job = Job(
             title=f"Vaga Pendente {i}",
-            city="Remoto",
+            city="Americana",
             contact_phone=f"+55 11 90000-{1000 + i}",
             status=JobStatus.pending,
         )
@@ -70,7 +70,7 @@ async def test_list_pending(client, db_session, admin_password):
 
 @pytest.mark.asyncio
 async def test_list_needs_review(client, db_session, admin_password):
-    """GET /api/v1/admin/jobs?status=needs_review lists needs_review jobs."""
+    """GET /api/v1/admin/jobsstatus=needs_review lists needs_review jobs."""
     token = await _login(client, admin_password)
     # Seed 2 needs_review jobs
     for i in range(2):
@@ -96,32 +96,30 @@ async def test_list_needs_review(client, db_session, admin_password):
 
 @pytest.mark.asyncio
 async def test_list_city_filter(client, db_session, admin_password):
-    """GET /api/v1/admin/jobs?city=Remoto filters by city."""
+    """GET /api/v1/admin/jobscity=Americana filters by city."""
     token = await _login(client, admin_password)
-    # Seed pending jobs in different cities
     jobs = [
         Job(
-            title="Vaga SP",
-            city="São Paulo",
+            title="Vaga Nova Odessa",
+            city="Nova Odessa",
             contact_phone="+55 11 90000-1111",
             status=JobStatus.pending,
         ),
         Job(
-            title="Vaga RJ",
-            city="Rio de Janeiro",
+            title="Vaga Santa Barbara",
+            city="Santa Bárbara d'Oeste",
             contact_phone="+55 21 90000-2222",
             status=JobStatus.pending,
         ),
         Job(
-            title="Vaga BH",
-            city="Belo Horizonte",
+            title="Vaga Sumar",
+            city="Sumaré",
             contact_phone="+55 31 90000-3333",
             status=JobStatus.pending,
         ),
-        # Remoto also counts - use Remoto as the filter city (no accent issues)
         Job(
-            title="Vaga Remoto",
-            city="Remoto",
+            title="Vaga Americana",
+            city="Americana",
             contact_phone="+55 11 90000-4444",
             status=JobStatus.pending,
         ),
@@ -132,12 +130,12 @@ async def test_list_city_filter(client, db_session, admin_password):
     resp = await client.get(
         "/api/v1/admin/jobs",
         headers={"Authorization": f"Bearer {token}"},
-        params={"city": "Remoto"},
+        params={"city": "Americana"},
     )
     assert resp.status_code == 200
     body = resp.json()
     assert body["total"] == 1
-    assert body["items"][0]["city"] == "Remoto"
+    assert body["items"][0]["city"] == "Americana"
 
 
 @pytest.mark.asyncio
@@ -148,7 +146,7 @@ async def test_list_pagination(client, db_session, admin_password):
     for i in range(5):
         job = Job(
             title=f"Vaga Paginacao {i}",
-            city="Remoto",
+            city="Americana",
             contact_phone=f"+55 11 90000-{5000 + i}",
             status=JobStatus.pending,
         )
@@ -215,23 +213,21 @@ async def test_list_unknown_city_422(client, admin_password):
         params={"city": "curitiba"},
     )
     assert resp.status_code == 422
-    assert resp.json()["detail"] == "Cidade inválida"
-
-
+    assert resp.json()["detail"] == "Cidade inválida. Use uma das cidades suportadas: Americana, Nova Odessa, Santa Bárbara d'Oeste, Sumaré."
 @pytest.mark.asyncio
 async def test_list_sort_antigas(client, db_session, admin_password):
     """sort=antigas orders by created_at ascending."""
     token = await _login(client, admin_password)
     older = Job(
         title="Vaga Antiga",
-        city="Remoto",
+        city="Americana",
         contact_phone="+55 11 90000-1010",
         status=JobStatus.pending,
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
     )
     newer = Job(
         title="Vaga Nova",
-        city="Remoto",
+        city="Americana",
         contact_phone="+55 11 90000-1020",
         status=JobStatus.pending,
         created_at=datetime(2026, 1, 2, tzinfo=timezone.utc),
@@ -303,7 +299,7 @@ async def test_approve_non_reviewable_409(client, db_session, admin_password):
     token = await _login(client, admin_password)
     job = Job(
         title="Vaga Já Publicada",
-        city="Remoto",
+        city="Americana",
         contact_phone="+55 11 90000-2020",
         status=JobStatus.published,
     )
@@ -325,7 +321,7 @@ async def test_approve_refreshes_expires_at(client, db_session, admin_password):
     stale = datetime.now(timezone.utc) - timedelta(days=3)
     job = Job(
         title="Vaga Antiga na Fila",
-        city="Remoto",
+        city="Americana",
         contact_phone="+55 11 90000-3030",
         status=JobStatus.pending,
         created_at=stale,
@@ -355,7 +351,7 @@ async def test_update(client, db_session, admin_password):
     token = await _login(client, admin_password)
     job = Job(
         title="Vaga Update",
-        city="Remoto",
+        city="Americana",
         contact_phone="+55 11 90000-6666",
         status=JobStatus.pending,
     )
@@ -372,7 +368,7 @@ async def test_update(client, db_session, admin_password):
             "requirements": "Requisitos atualizados",
             "salary": "R$ 5.000",
             "benefits": "Vale refeição + vale transporte",
-            "city": "São Paulo",
+            "city": "Nova Odessa",
             "contact_email": "contato@empresa.com",
             "contact_phone": "",
         },
@@ -381,7 +377,7 @@ async def test_update(client, db_session, admin_password):
     body = resp.json()
     assert body["title"] == "Vaga Atualizada"
     assert body["company"] == "Empresa X"
-    assert body["city"] == "São Paulo"
+    assert body["city"] == "Nova Odessa"
     assert body["contact_email"] == "contato@empresa.com"
 
 
@@ -391,7 +387,7 @@ async def test_update_no_contact_422(client, db_session, admin_password):
     token = await _login(client, admin_password)
     job = Job(
         title="Vaga Update",
-        city="Remoto",
+        city="Americana",
         contact_phone="+55 11 90000-6666",
         status=JobStatus.pending,
     )
@@ -417,7 +413,7 @@ async def test_update_bad_city_422(client, db_session, admin_password):
     token = await _login(client, admin_password)
     job = Job(
         title="Vaga Update",
-        city="Remoto",
+        city="Americana",
         contact_phone="+55 11 90000-6666",
         status=JobStatus.pending,
     )
@@ -442,7 +438,7 @@ async def test_update_blank_title_422(client, db_session, admin_password):
     token = await _login(client, admin_password)
     job = Job(
         title="Vaga Update",
-        city="Remoto",
+        city="Americana",
         contact_phone="+55 11 90000-4444",
         status=JobStatus.pending,
     )
@@ -514,7 +510,7 @@ async def test_schema_includes_snippet_contact(client, db_session, admin_passwor
     token = await _login(client, admin_password)
     job = Job(
         title="Vaga Schema",
-        city="Remoto",
+        city="Americana",
         contact_email="teste@email.com",
         contact_phone="+55 11 90000-8888",
         status=JobStatus.pending,
@@ -550,7 +546,7 @@ async def test_requires_auth(client, db_session, admin_password):
     # Approve
     job = Job(
         title="Vaga",
-        city="Remoto",
+        city="Americana",
         contact_phone="+55 11 90000-9999",
         status=JobStatus.pending,
     )

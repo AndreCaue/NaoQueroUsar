@@ -64,7 +64,7 @@ async def test_pagination_limit_and_total(client, db_session, seed_published_job
     # A second published job so there is something to page over.
     second = Job(
         title="Vaga Publicada 2 — Teste",
-        city="Remoto",
+        city="Nova Odessa",
         contact_phone="+55 11 90000-0009",
         status=JobStatus.published,
     )
@@ -127,26 +127,26 @@ async def test_cors_preflight_allows_reveal_post(client):
 async def test_list_includes_available_cities_in_stable_order(
     client, db_session, seed_published_job
 ):
-    sao_paulo = Job(
-        title="Vaga SP — Teste",
-        city="São Paulo",
+    extra = Job(
+        title="Vaga Nova Odessa  Teste",
+        city="Nova Odessa",
         contact_phone="+55 11 90000-0010",
         status=JobStatus.published,
     )
-    pending_rio = Job(
-        title="Vaga Rio Pendente — Teste",
-        city="Rio de Janeiro",
+    pending_old = Job(
+        title="Vaga pendente  Teste",
+        city="Americana",
         contact_phone="+55 21 90000-0011",
         status=JobStatus.pending,
     )
-    db_session.add_all([sao_paulo, pending_rio])
+    db_session.add_all([extra, pending_old])
     await db_session.flush()
 
     resp = await client.get("/api/v1/public/jobs")
     assert resp.status_code == 200
     body = resp.json()
 
-    assert body["available_cities"] == ["sao-paulo", "remoto"]
+    assert body["available_cities"] == ["americana", "nova-odessa", "santa-barbara-doeste", "sumare"]
     assert set(body.keys()) >= {"items", "page", "limit", "total", "available_cities"}
     for item in body["items"]:
         assert "contact_email" not in item

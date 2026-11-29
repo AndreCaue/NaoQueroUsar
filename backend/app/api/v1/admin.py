@@ -97,7 +97,10 @@ async def list_jobs(
     if city:
         resolved_city = resolve_city(city)
         if resolved_city is None:
-            raise HTTPException(status_code=422, detail="Cidade inválida")
+            raise HTTPException(
+                status_code=422,
+                detail="Cidade inválida. Use uma das cidades suportadas: Americana, Nova Odessa, Santa Bárbara d'Oeste, Sumaré.",
+            )
     items, total = await list_by_status(
         session,
         JobStatus(status),

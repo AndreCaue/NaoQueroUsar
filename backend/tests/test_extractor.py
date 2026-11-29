@@ -70,9 +70,10 @@ def row_json(title: str = "Operador de Produção", **overrides) -> str:
         "requirements": "Ensino médio.",
         "salary": "R$ 2.000",
         "benefits": "VR, VT",
-        "city": "São Paulo",
+        "city": "Americana",
         "contact_email": "rh@empresa.com",
         "contact_phone": "+5511912345678",
+
     }
     row.update(overrides)
     return json.dumps({"vagas": [row]}, ensure_ascii=False)
@@ -351,7 +352,7 @@ def clean_row(**overrides) -> dict:
         "requirements": "Ensino médio.",
         "salary": "R$ 2.000",
         "benefits": "VR, VT",
-        "city": "São Paulo",
+        "city": "Americana",
         "contact_email": "rh@empresa.com",
         "contact_phone": "(11) 91234-5678",
     }
@@ -375,11 +376,12 @@ CLEAN_PASTE = (
     "Vaga urgente: Operador de Produção\n"
     "Empresa X\n"
     "Operar máquina. Ensino médio. Salário R$ 2.000. VR, VT\n"
-    "São Paulo\n"
+    "Americana\n"
     "rh@empresa.com\n"
     "(11) 91234-5678\n"
     "Auxiliar de Limpeza\n"
 )
+
 
 # Three paragraphs of ≤40 chars each → 3 chunks with a tiny token budget.
 THREE_CHUNK_TEXT = (
@@ -399,7 +401,7 @@ async def test_extract_jobs_happy_path_two_clean_rows_save():
                     clean_row(),
                     {
                         "title": "Auxiliar de Limpeza",
-                        "city": "São Paulo",
+                        "city": "Americana",
                         "contact_email": "rh@empresa.com",
                     },
                 ]
@@ -436,9 +438,9 @@ async def test_multi_chunk_paces_between_calls_only():
     fake = FakeGroq(
         [
             count_response(3),
-            rows_response([clean_row(title="Operador", city="SP")]),
-            rows_response([clean_row(title="Auxiliar", city="Rio")]),
-            rows_response([clean_row(title="Recepcionista", city="Bh")]),
+            rows_response([clean_row(title="Operador", city="Americana")]),
+            rows_response([clean_row(title="Auxiliar", city="Nova Odessa")]),
+            rows_response([clean_row(title="Recepcionista", city="Sumaré")]),
         ]
     )
     sleep = SleepRecorder()
@@ -456,10 +458,10 @@ async def test_multi_chunk_paces_between_calls_only():
     assert result.divergent is False  # count pre-pass said 3, extracted 3
     # D-06 mapping on the way: SP/Rio/Bh → canonical
     assert [c.city for c, _ in result.kept] == [
-        "São Paulo",
-        "Rio de Janeiro",
-        "Belo Horizonte",
-    ]
+            "Americana",
+            "Nova Odessa",
+            "Sumaré",
+        ]
 
 
 async def test_finish_reason_length_marks_truncated():
@@ -475,9 +477,9 @@ async def test_divergence_sets_flag_but_keeps_extracted_rows():
     fake = FakeGroq(
         [
             count_response(4),
-            rows_response([clean_row(title="Operador", city="SP")]),
-            rows_response([clean_row(title="Auxiliar", city="Rio")]),
-            rows_response([clean_row(title="Recepcionista", city="Bh")]),
+            rows_response([clean_row(title="Operador", city="Americana")]),
+            rows_response([clean_row(title="Auxiliar", city="Nova Odessa")]),
+            rows_response([clean_row(title="Recepcionista", city="Sumaré")]),
         ]
     )
     result = await extract_jobs(THREE_CHUNK_TEXT, settings, client=fake, sleep=SleepRecorder())
@@ -495,7 +497,7 @@ async def test_count_pre_pass_failure_never_blocks_pipeline():
         [
             model_not_found_error("openai/gpt-oss-20b"),
             model_not_found_error("openai/gpt-oss-120b"),
-            rows_response([clean_row(title="Operador", city="SP")]),
+            rows_response([clean_row(title="Operador", city="Americana")]),
             rows_response([]),
             rows_response([]),
         ]
@@ -536,14 +538,14 @@ async def test_overlong_title_is_truncated_without_failing_the_batch():
     long_title = "Operador de Produção " + "muito " * 40
     assert len(long_title) > 200
     paste = (
-        f"{long_title}\nrh@empresa.com\nSão Paulo\n"
-        "Auxiliar de Limpeza rh2@empresa.com São Paulo\n"
+        f"{long_title}\nrh@empresa.com\nAmericana\n"
+        "Auxiliar de Limpeza rh2@empresa.com Americana\n"
     )
     rows = [
         clean_row(title=long_title, contact_email="rh@empresa.com", contact_phone=None),
         {
             "title": "Auxiliar de Limpeza",
-            "city": "São Paulo",
+            "city": "Americana",
             "contact_email": "rh2@empresa.com",
         },
     ]
@@ -567,7 +569,7 @@ async def test_overlong_optional_fields_are_truncated_to_column_widths():
     long_salary = "R$ " + "9" * 100
     paste = (
         f"Operador de Produção\n{long_company}\nSalário {long_salary}\n"
-        "rh@empresa.com\nSão Paulo\n"
+        "rh@empresa.com\nAmericana\n"
     )
     row = clean_row(company=long_company, salary=long_salary)
     fake = FakeGroq([rows_response([row])])
@@ -645,20 +647,26 @@ async def test_city_outside_allowed_set_is_needs_review_with_raw_city():
     assert candidate.city == "Manaus"  # raw text preserved (D-06)
     assert candidate.raw_city == "Manaus"
 
+    from app.services.extraction.extractor import _process_row
+    from app.services.extraction.schema import ExtractedJobRaw as _EJR
+    _cand, _out, _reason = _process_row(_EJR.model_validate(row), paste)
+    # reason list not returned, but behavior is needs_review; verify via normalize/process outcome
+    assert _out == CandidateOutcome.save_needs_review
+
 
 async def test_obvious_city_variant_maps_and_saves():
-    paste = "Operador de Produção SP rh@empresa.com SP"
+    paste = "Operador de Produção Americana rh@empresa.com americana"
     row = {
         "title": "Operador de Produção",
-        "city": "SP",
+        "city": "americana",
         "contact_email": "rh@empresa.com",
     }
     fake = FakeGroq([rows_response([row])])
     result = await extract_jobs(paste, make_settings(), client=fake, sleep=SleepRecorder())
 
     candidate, outcome = result.kept[0]
-    assert candidate.city == "São Paulo"
-    assert candidate.raw_city == "SP"
+    assert candidate.city == "Americana"
+    assert candidate.raw_city == "americana"
     assert outcome == CandidateOutcome.save
 
 
@@ -758,7 +766,7 @@ async def test_max_jobs_cap_truncates_with_flag_entry():
     )
     rows = [
         clean_row(title="Operador de Produção", city="SP"),
-        clean_row(title="Auxiliar de Limpeza", city="SP"),
+        clean_row(title="Auxiliar de Limpeza", city="Americana"),
         clean_row(title="Segurança noturna", city="SP"),
     ]
     settings = make_settings(EXTRACT_MAX_JOBS=2)
@@ -789,20 +797,46 @@ async def test_oversized_text_raises_value_error():
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
-        ("SP", "São Paulo"),
-        ("São Paulo/SP", "São Paulo"),
-        ("sao paulo", "São Paulo"),
-        ("SÃO PAULO", "São Paulo"),
-        ("rj", "Rio de Janeiro"),
-        ("rio", "Rio de Janeiro"),
-        ("Rio de Janeiro/RJ", "Rio de Janeiro"),
-        ("bh", "Belo Horizonte"),
-        ("remoto", "Remoto"),
-        ("Home Office", "Remoto"),
-        ("Manaus", "Manaus"),        # outside the set → raw kept (D-06)
-        ("Híbrido Remoto", "Híbrido Remoto"),  # NOT mapped — table stays small
+        ("Americana", "Americana"),
+        ("americana", "Americana"),
+        ("nova odessa", "Nova Odessa"),
+        ("Nova Odessa", "Nova Odessa"),
+        ("sumare", "Sumaré"),
+        ("Sumaré", "Sumaré"),
+        ("santa barbara d'oeste", "Santa Bárbara d'Oeste"),
+        ("Santa Bárbara d'Oeste", "Santa Bárbara d'Oeste"),
+        ("santa-barbara-doeste", "Santa Bárbara d'Oeste"),
+        ("remoto", "remoto"),
+        ("home office", "home office"),
+        ("SBO", "SBO"),
+        ("Americana", "Americana"),
+        ("Manaus", "Manaus"),
         ("", ""),
     ],
 )
 def test_normalize_city_mapping_table(raw, expected):
     assert normalize_city(raw) == expected
+
+
+async def test_remote_city_is_needs_review_with_specific_reason_d05():
+    paste = CLEAN_PASTE + "\nVaga Remota\nRemoto\nrh2@empresa.com\n"
+    row = clean_row(title="Vaga Remota", city="Remoto", contact_email="rh2@empresa.com", contact_phone=None)
+    fake = FakeGroq([rows_response([row])])
+    result = await extract_jobs(paste, make_settings(), client=fake, sleep=SleepRecorder())
+
+    assert len(result.kept) == 1
+    candidate, outcome = result.kept[0]
+    assert outcome == CandidateOutcome.save_needs_review
+    assert candidate.raw_city.lower() == "remoto"
+
+
+async def test_out_of_whitelist_city_is_needs_review_with_specific_reason_d12():
+    paste = CLEAN_PASTE + "\nVaga Campinas\nCampinas\nrh2@empresa.com\n"
+    row = clean_row(title="Vaga Campinas", city="Campinas", contact_email="rh2@empresa.com", contact_phone=None)
+    fake = FakeGroq([rows_response([row])])
+    result = await extract_jobs(paste, make_settings(), client=fake, sleep=SleepRecorder())
+
+    assert len(result.kept) == 1
+    candidate, outcome = result.kept[0]
+    assert outcome == CandidateOutcome.save_needs_review
+    assert candidate.city == "Campinas"

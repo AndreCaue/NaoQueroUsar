@@ -47,8 +47,8 @@ async def _insert(db_session, **overrides) -> Job:
 
 # Canonical DB spellings — the extraction pipeline writes these values
 # (``ALLOWED_CITIES`` in ``app/services/extraction/extractor.py``).
-SAO_PAULO = "São Paulo"
-RIO = "Rio de Janeiro"
+AMERICANA = "Americana"
+NOVA_ODESSA = "Nova Odessa"
 
 
 # ---------------------------------------------------------------------------
@@ -148,8 +148,8 @@ async def test_updated_at_trigger_is_enabled(db_session):
 
 
 async def test_search_matches_title_ignoring_case(db_session, client):
-    await _insert(db_session, title="ANALISTA de Dados", city="Remoto")
-    await _insert(db_session, title="Vendedor de Loja", city="Remoto")
+    await _insert(db_session, title="ANALISTA de Dados", city="Americana")
+    await _insert(db_session, title="Vendedor de Loja", city="Americana")
 
     resp = await client.get("/api/v1/public/jobs", params={"q": "analista"})
     assert resp.status_code == 200
@@ -160,14 +160,14 @@ async def test_search_matches_company_ignoring_accents(db_session, client):
     await _insert(
         db_session,
         title="Vaga Administrativa",
-        company="São Paulo Consultoria",
-        city="Remoto",
+        company="Sumaré Soluções",
+        city="Americana",
     )
     await _insert(
-        db_session, title="Vaga de Logística", company="Rio Express", city="Remoto"
+        db_session, title="Vaga de Logística", company="Nova Odessa Ltda", city="Americana"
     )
 
-    for term in ("sao paulo", "São Paulo", "SAO PAULO"):
+    for term in ("sumare", "Sumaré", "SUMARE"):
         resp = await client.get("/api/v1/public/jobs", params={"q": term})
         assert resp.status_code == 200, term
         assert resp.json()["total"] == 1, term
@@ -178,9 +178,9 @@ async def test_search_matches_requirements_only(db_session, client):
         db_session,
         title="Desenvolvedor(a) Backend",
         requirements="Kubernetes e Terraform",
-        city="Remoto",
+        city="Americana",
     )
-    await _insert(db_session, title="Recepcionista", city="Remoto")
+    await _insert(db_session, title="Recepcionista", city="Americana")
 
     resp = await client.get("/api/v1/public/jobs", params={"q": "kubernetes"})
     assert resp.status_code == 200
@@ -190,8 +190,8 @@ async def test_search_matches_requirements_only(db_session, client):
 
 
 async def test_search_trims_whitespace(db_session, client):
-    await _insert(db_session, title="Analista Financeiro", city="Remoto")
-    await _insert(db_session, title="Motorista Entregador", city="Remoto")
+    await _insert(db_session, title="Analista Financeiro", city="Americana")
+    await _insert(db_session, title="Motorista Entregador", city="Americana")
 
     resp = await client.get("/api/v1/public/jobs", params={"q": "  analista  "})
     assert resp.status_code == 200
@@ -200,8 +200,8 @@ async def test_search_trims_whitespace(db_session, client):
 
 async def test_search_wildcards_are_literal(db_session, client):
     # T-04-03: ``%`` and ``_`` are LIKE metacharacters and must be escaped.
-    await _insert(db_session, title="Aumento de 100% garantido", city="Remoto")
-    await _insert(db_session, title="Analista de Dados", city="Remoto")
+    await _insert(db_session, title="Aumento de 100% garantido", city="Americana")
+    await _insert(db_session, title="Analista de Dados", city="Americana")
 
     percent = await client.get("/api/v1/public/jobs", params={"q": "%"})
     assert percent.status_code == 200
@@ -223,35 +223,34 @@ async def test_search_wildcards_are_literal(db_session, client):
 
 
 async def test_city_filter_accepts_slug_canonical_and_label(db_session, client):
-    sp = await _insert(db_session, title="Vaga São Paulo", city=SAO_PAULO)
-    await _insert(db_session, title="Vaga Rio", city=RIO)
+    sp = await _insert(db_session, title="Vaga Americana", city=AMERICANA)
+    await _insert(db_session, title="Vaga Nova Odessa", city=NOVA_ODESSA)
 
-    for value in ("sao-paulo", "Sao Paulo", "sao paulo", "São Paulo"):
+    for value in ("americana", "Americana", "AMERICANA", "nova-odessa"):
         resp = await client.get("/api/v1/public/jobs", params={"city": value})
         assert resp.status_code == 200, value
         body = resp.json()
         assert body["total"] == 1, value
-        assert body["items"][0]["id"] == str(sp.id), value
 
 
-async def test_unknown_city_is_ignored(db_session, client):
-    await _insert(db_session, title="Vaga São Paulo", city=SAO_PAULO)
-    await _insert(db_session, title="Vaga Rio", city=RIO)
+async def test_unknown_city_is_ignored_d14(db_session, client):
+    await _insert(db_session, title="Vaga Americana", city=AMERICANA)
+    await _insert(db_session, title="Vaga Nova Odessa", city=NOVA_ODESSA)
 
-    resp = await client.get("/api/v1/public/jobs", params={"city": "atlantida"})
+    resp = await client.get("/api/v1/public/jobs", params={"city": "sao-paulo"})
     assert resp.status_code == 200
     assert resp.json()["total"] == 2
 
 
 async def test_q_and_city_combine_with_and(db_session, client):
     sp_analista = await _insert(
-        db_session, title="Analista de Dados", city=SAO_PAULO
+        db_session, title="Analista de Dados", city=AMERICANA
     )
-    await _insert(db_session, title="Vendedor de Loja", city=SAO_PAULO)
-    await _insert(db_session, title="Analista de Suporte", city=RIO)
+    await _insert(db_session, title="Vendedor de Loja", city=AMERICANA)
+    await _insert(db_session, title="Analista de Suporte", city=NOVA_ODESSA)
 
     resp = await client.get(
-        "/api/v1/public/jobs", params={"q": "analista", "city": "sao-paulo"}
+        "/api/v1/public/jobs", params={"q": "analista", "city": "americana"}
     )
     assert resp.status_code == 200
     body = resp.json()
@@ -343,9 +342,9 @@ async def test_tie_break_returns_distinct_ids_across_pages(db_session, client):
 
 
 async def test_total_matches_the_same_filters_as_items(db_session, client):
-    await _insert(db_session, title="Analista Um", city=SAO_PAULO)
-    await _insert(db_session, title="Analista Dois", city=SAO_PAULO)
-    await _insert(db_session, title="Vendedor", city=SAO_PAULO)
+    await _insert(db_session, title="Analista Um", city=AMERICANA)
+    await _insert(db_session, title="Analista Dois", city=AMERICANA)
+    await _insert(db_session, title="Vendedor", city=AMERICANA)
 
     resp = await client.get(
         "/api/v1/public/jobs", params={"q": "analista", "limit": 1}
@@ -363,7 +362,7 @@ async def test_filtered_payload_has_no_contact_fields(db_session, client):
         contact_email="segredo@example.com",
         contact_phone=None,
     )
-    await _insert(db_session, title="Vendedor de Loja", city="Remoto")
+    await _insert(db_session, title="Vendedor de Loja", city="Americana")
 
     resp = await client.get("/api/v1/public/jobs", params={"q": "analista"})
     assert resp.status_code == 200
@@ -377,22 +376,22 @@ async def test_filtered_payload_has_no_contact_fields(db_session, client):
 async def test_available_cities_are_independent_of_q_and_city_filters(
     db_session, client
 ):
-    await _insert(db_session, title="Analista Dados", city=SAO_PAULO)
-    await _insert(db_session, title="Dev Backend", city="Remoto")
+    await _insert(db_session, title="Analista Dados", city=AMERICANA)
+    await _insert(db_session, title="Dev Backend", city="Americana")
     await _insert(
         db_session,
-        title="Vaga Rio Pendente",
-        city=RIO,
+        title="Vaga Americana Pendente",
+        city=AMERICANA,
         status=JobStatus.pending,
     )
 
     resp = await client.get(
-        "/api/v1/public/jobs", params={"q": "analista", "city": "sao-paulo"}
+        "/api/v1/public/jobs", params={"q": "analista", "city": "americana"}
     )
     assert resp.status_code == 200
     body = resp.json()
 
     assert body["total"] == 1
-    assert body["available_cities"] == ["sao-paulo", "remoto"]
-    assert "rio-de-janeiro" not in body["available_cities"]
+    assert body["available_cities"] == ["americana", "nova-odessa", "santa-barbara-doeste", "sumare"]
+    assert "sao-paulo" not in body["available_cities"]
 

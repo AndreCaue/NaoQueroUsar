@@ -104,23 +104,12 @@ async def list_published(
 
 
 async def list_active_cities(session: AsyncSession) -> list[str]:
-    """Return supported city slugs with published, non-expired jobs.
+    """Return supported city slugs in fixed pt-BR order (Phase 34 D-13/B1-a).
 
-    Computed for the general board (D-01): only published/non-expired
-    visibility applies. Request filters (q/city/sort) are intentionally ignored.
+    Public filter always shows the 4-city whitelist regardless of active jobs.
     """
-    stmt = (
-        select(Job.city)
-        .where(Job.status == JobStatus.published, Job.expires_at > func.now())
-        .distinct()
-    )
-    rows = (await session.scalars(stmt)).all()
-    active = {
-        slug
-        for row in rows
-        if (slug := canonical_to_slug(row)) is not None
-    }
-    return [slug for slug in ACTIVE_CITY_SLUG_ORDER if slug in active]
+    _ = session
+    return list(ACTIVE_CITY_SLUG_ORDER)
 
 
 async def list_by_status(

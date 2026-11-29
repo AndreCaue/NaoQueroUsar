@@ -51,8 +51,8 @@ _CHAT_GUIDANCE_NO_PARAMS = (
 _CHAT_GUIDANCE_APPROX = (
     "Filtros como salário/modalidade/contrato/senioridade não possuem filtro estruturado garantido; "
     "quando possível foi usada apenas aproximação textual. "
-    "Cidades fora da lista suportada (São Paulo, Rio de Janeiro, Belo Horizonte, Remoto) "
-    "não são inferidas automaticamente."
+    "Cidades suportadas: Americana, Nova Odessa, Santa Bárbara d'Oeste, Sumaré "
+    "Remoto está fora da cobertura regional atual e não é aplicado como filtro de cidade."
 )
 _CHAT_GUIDANCE_DISABLED = "A busca por chat está indisponível no momento. Use a busca manual para encontrar vagas."
 _APPROX_LIMITATION_CODES = {

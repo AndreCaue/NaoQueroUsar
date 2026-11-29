@@ -30,7 +30,7 @@ def _make_job(**kwargs) -> Job:
     """A minimal valid job (title + one contact are the DB CHECKs)."""
     defaults = {
         "title": "Vaga de teste",
-        "city": "Remoto",
+        "city": "Americana",
         "contact_phone": "+55 11 90000-0000",
         "status": JobStatus.published,
     }
