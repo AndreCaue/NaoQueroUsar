@@ -53,6 +53,52 @@
 - Down revision: `0008_instagram_publish_reconciliation`
 - Comando: `cd backend && alembic upgrade head` (ambiente alvo; não executar contra produção sem evidência/backup conforme política operacional)
 
+## Operator Runbook (target environment)
+
+> **Estado atual:** validação automatizada em banco de teste passou (`backend/tests/test_city_cleanup_migration_phase34.py`), porém a evidência de execução real em ambiente alvo ainda é obrigatória para fechamento operacional da CITY-02. Não fabricar contagens, timestamps ou ambiente.
+
+### Pré-requisitos e segurança
+- **Backup/snapshot:** confirmar que existe backup/snapshot do banco alvo conforme política operacional antes da limpeza destrutiva.
+- **Segurança:** não executar contra produção sem backup/aprovação operacional. A migration é **irreversível** (`downgrade()` é no-op); restauração exige backup anterior à execução.
+- **Escopo:** a migration remove jobs com `city` fora da whitelist canônica em **todos os status** (D-04). Sem remapeamento/backfill.
+
+### Comando de execução
+```bash
+cd backend && alembic upgrade head
+```
+
+### Marcadores de log esperados
+- `[CITY-34 CLEANUP PRE]` — inventário determinístico pré-delete (contagens por `city,status`, total fora da whitelist, contagem `Remoto` D-08, impactos `social_posts`/`social_media_assets`, `social_post_logs` cascata via social_posts).
+- `[CITY-34 CLEANUP POST]` — resumo pós-delete.
+
+### Condição pós-execução esperada
+- `remaining_outside_whitelist=0`
+- `remaining_distinct_outside_whitelist=[]` (nenhuma cidade distinta fora da whitelist restante)
+- `deletion_complete=true`
+
+### Captura de evidência (obrigatória)
+1. Copiar/colar os blocos completos `[CITY-34 CLEANUP PRE]` e `[CITY-34 CLEANUP POST]` (ou resumo fiel contendo todas as contagens) neste arquivo.
+2. Preencher campos reais após execução:
+   - **Ambiente**
+   - **Timestamp (UTC)**
+   - **Operador**
+   - Tabela `city,status,count` (pré-cleanup)
+   - **Total jobs fora da whitelist**
+   - **Contagem `Remoto` (D-08)**
+   - **`social_posts` impactados**
+   - **`social_media_assets` impactados**
+   - **Jobs restantes fora da whitelist** (esperado 0, observado real)
+   - **Cidades distintas restantes** (esperado vazio)
+   - **Deleção completa**
+   - **Timestamp pós-execução**
+   - **Ambiente pós-execução**
+3. Atualizar o `## Execution Record` com status/nome do operador/revisor.
+
+## Execution Record
+- Status: PENDENTE - aguardando execução em ambiente alvo
+- Evidence captured by: PENDENTE
+- Reviewed by: PENDENTE
+
 ## Notes
 - **Irreversível:** `downgrade()` é no-op. Restaurar linhas removidas requer backup do banco anterior à execução.
 - **Sem remapeamento/backfill:** nenhuma cidade antiga foi mapeada para as 4 novas; linhas fora da whitelist foram removidas.
