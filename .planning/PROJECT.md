@@ -16,9 +16,15 @@
 
 **Known accepted residuals (v1.5):** Live Meta confirmations pending (IG readiness real em `/admin/integracoes`, public HTTPS media reachability pela Meta com `MEDIA_PUBLIC_BASE_URL`, OAuth reconnect para escopos IG). Nyquist PARTIAL/MISSING em fases 30/31/32/33 (advisory). Phase 32 live Meta/App Review/roles/tasks/Advanced Access handoff remains by design; 32-HUMAN-UAT 4/4 recorded but no new live Meta execution in Phase 33. Deferred items acknowledged at close: 7 (see `STATE.md` Deferred Items) — includes v1.3 CL-02 quick-task heuristic residuals re-acknowledged and Phase 29/31 UAT/verification gaps.
 
-## Next Milestone Goals
+## Current Milestone: v1.6 Ajustes Admin, Cidades e Social
 
-No next milestone scoped yet. Use `/gsd-new-milestone` to define goals, research, requirements, and roadmap.
+**Goal:** Polir o fluxo administrativo e padronizar regras operacionais de cidades, salário e rascunhos sociais na extração/revisão.
+
+**Target features:**
+- Botão “Voltar para Painel admin” (`/admin`) em todas as telas admin: Colar vagas, Revisar vagas, Publicações no Facebook e Integrações
+- Whitelist de cidades restrita a Santa Bárbara d’Oeste, Americana, Sumaré e Nova Odessa (extração/filtro/validação/UI); vagas existentes fora da nova whitelist removidas pela opção mais simples
+- Preenchimento automático de rascunhos de postagem Facebook e Instagram ao extrair/criar vaga revisada, respeitando prontidão de cada plataforma (rascunho mantido; desabilitado com tag/indicador quando não pronto)
+- Salário ausente preenchido com “A combinar” na extração de novas vagas e ao editar/salvar/revisar (sem backfill em vagas existentes)
 
 ## What This Is
 
@@ -69,7 +75,7 @@ Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos —
 
 ### Active
 
-None yet — define with `/gsd-new-milestone`.
+None yet — defining v1.6 requirements.
 
 ### Out of Scope
 
@@ -148,4 +154,4 @@ This document evolves at phase transitions and milestone boundaries.
 
 ---
 
-_Last updated: 2026-11-27 after v1.5 milestone completion (audit tech_debt; 17/17 requirements satisfied, 7 deferred items acknowledged)_
+_Last updated: 2026-11-29 after v1.6 milestone start (scope confirmed; requirements/roadmap pending)_
