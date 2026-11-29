@@ -132,16 +132,71 @@ async def test_resolve_instagram_readiness_maps_graph_outcomes(monkeypatch):
     assert ready.ready is True
     assert ready.ig_user_id == "1789"
 
-    async def _missing(_url, _params):
+    async def _missing_field_scopes_unknown(url, _params):
+        if url.endswith("/debug_token"):
+            return {"data": {"is_valid": True}}  # no scopes container -> inconclusive
         return {"id": "123"}
 
-    monkeypatch.setattr("app.services.social.instagram_readiness._graph_get_json", _missing)
-    missing = await resolve_instagram_readiness(
+    monkeypatch.setattr(
+        "app.services.social.instagram_readiness._graph_get_json",
+        _missing_field_scopes_unknown,
+    )
+    inconclusive = await resolve_instagram_readiness(
         page_id="123", page_access_token_plain="plain", settings=settings
     )
-    assert missing.state == "missing_linkage"
-    assert missing.ready is False
-    assert "Nenhuma conta Instagram Business/Creator vinculada" in missing.message
+    assert inconclusive.state == "unknown"
+    assert inconclusive.ready is False
+    assert inconclusive.error_code == "inconclusive_missing_ig_field"
+    assert "Não foi possível confirmar o vínculo" in inconclusive.message
+    assert "Reconectar" in inconclusive.message
+
+    async def _missing_field_missing_scopes(url, _params):
+        if url.endswith("/debug_token"):
+            return {
+                "data": {
+                    "is_valid": True,
+                    "scopes": ["pages_show_list", "pages_read_engagement"],
+                }
+            }
+        return {"id": "123"}
+
+    monkeypatch.setattr(
+        "app.services.social.instagram_readiness._graph_get_json",
+        _missing_field_missing_scopes,
+    )
+    missing_scopes = await resolve_instagram_readiness(
+        page_id="123", page_access_token_plain="plain", settings=settings
+    )
+    assert missing_scopes.state == "missing_permissions"
+    assert missing_scopes.ready is False
+    assert "Reconecte" in missing_scopes.message
+
+    async def _missing_field_scopes_present(url, _params):
+        if url.endswith("/debug_token"):
+            return {
+                "data": {
+                    "is_valid": True,
+                    "scopes": [
+                        "pages_show_list",
+                        "pages_read_engagement",
+                        "instagram_basic",
+                        "instagram_content_publish",
+                    ],
+                }
+            }
+        return {"id": "123"}
+
+    monkeypatch.setattr(
+        "app.services.social.instagram_readiness._graph_get_json",
+        _missing_field_scopes_present,
+    )
+    ambiguous = await resolve_instagram_readiness(
+        page_id="123", page_access_token_plain="plain", settings=settings
+    )
+    # Do not assert missing_linkage from absent field alone.
+    assert ambiguous.state == "unknown"
+    assert ambiguous.ready is False
+    assert ambiguous.error_code == "inconclusive_missing_ig_field"
 
     request = httpx.Request("GET", "https://graph.facebook.com/v21.0/123")
     response = httpx.Response(403, request=request, json={"error": {"code": 10, "message": "perm"}})

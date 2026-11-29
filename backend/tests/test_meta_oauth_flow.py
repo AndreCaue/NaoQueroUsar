@@ -98,7 +98,7 @@ def admin_password() -> str:
     return "test-password"
 
 VALID_CF_TOKEN = "token-de-teste"
-META_SCOPES = "pages_show_list,pages_manage_posts,pages_read_engagement"
+META_SCOPES = "pages_show_list,pages_manage_posts,pages_read_engagement,instagram_basic,instagram_content_publish"
 
 
 async def _login(client, admin_password="test-password"):
@@ -274,4 +274,4 @@ async def test_reconnect_replaces_existing_active_connection(client, db_session,
     # D-06: new connection/selection replaces active connection (single page/admin)
     token = await _login(client, admin_password)
     assert token
-    assert META_SCOPES == "pages_show_list,pages_manage_posts,pages_read_engagement"
+    assert META_SCOPES == "pages_show_list,pages_manage_posts,pages_read_engagement,instagram_basic,instagram_content_publish"

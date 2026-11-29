@@ -135,7 +135,7 @@ Notas operacionais:
 | Estado | Significado | Ação do admin (pt-BR segura) |
 |--------|-------------|------------------------------|
 | `ready` | Página conectada e IG vinculado/pronto | Confirmar username/ID exibido; usar Verificar agora se necessário |
-| `missing_linkage` | Página sem conta Instagram Business/Creator vinculada | Vincular conta IG Business/Creator à Página no Meta e depois usar **Reconectar** ou verificar conforme orientação |
+| `missing_linkage` | Indício de que a Página não tem conta Instagram Business/Creator vinculada (apenas quando houver evidência conclusiva) | Vincular conta IG Business/Creator à Página no Meta e depois usar **Reconectar**/Verificar agora. Se o backend reportar estado inconclusivo, verificar também permissões/escopos e reconectar. |
 | `missing_permissions` | Escopos IG ausentes/insuficientes | Usar **Reconectar** para reautorizar concedendo `instagram_basic` e `instagram_content_publish` |
 | `needs_reconnect` | Token/conexão IG precisa renovação/reconexão | Usar **Reconectar** para renovar a conexão com segurança |
 | `unknown` | Verificação indisponível/transitória | Usar Verificar agora; se persistir, usar **Reconectar** |
@@ -148,7 +148,7 @@ Execução real depende de credenciais/app Meta e Página de teste. Registrar ev
 
 - [ ] Conectar Página Facebook no `/admin/integracoes` com app/permissões corretas.
 - [ ] Confirmar que a UI mostra prontidão IG aditiva (Facebook conectado permanece visível mesmo com IG não pronto).
-- [ ] Validar estado `missing_linkage` com mensagem acionável quando a Página não tiver Instagram Business/Creator vinculado.
+- [ ] Validar tratamento seguro quando o vínculo IG não puder ser confirmado pela Graph (não afirmar ausência só porque o campo não veio); validar `missing_linkage` apenas com evidência conclusiva.
 - [ ] Validar estado `missing_permissions` com CTA **Reconectar** quando escopos IG estiverem ausentes.
 - [ ] Validar fluxo **Reconectar** e atualização de prontidão após reautorização.
 - [ ] Confirmar que `MEDIA_PUBLIC_BASE_URL` aponta para backend público HTTPS e que a URL de mídia IG é acessível pela Meta (sem auth, sem localhost/privado).
