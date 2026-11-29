@@ -4,13 +4,13 @@ milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
 status: executing
 stopped_at: Phase 34 UI-SPEC approved
-last_updated: "2026-11-29T14:33:18.026Z"
+last_updated: "2026-11-29T18:03:37.377Z"
 last_activity: 2026-11-29 -- Phase 34 execution started
 progress:
   total_phases: 4
   completed_phases: 0
-  total_plans: 4
-  completed_plans: 0
+  total_plans: 6
+  completed_plans: 4
   percent: 0
 ---
 
@@ -26,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 34 (city-contract-cleanup-and-compatibility) — EXECUTING
-Plan: 1 of 4
+Plan: 1 of 6
 Status: Executing Phase 34
 Last activity: 2026-11-29 -- Phase 34 execution started
 
