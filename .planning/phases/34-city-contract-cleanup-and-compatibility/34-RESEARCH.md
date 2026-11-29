@@ -368,22 +368,21 @@ Unknown city resolves to `None` and is ignored; response remains 200. This align
 | A2 | Migration evidence "output/log in upgrade" can be satisfied by Alembic-visible `print()`/structured log lines during migration, plus the versioned markdown artifact. | Pattern 3 | Evidence may be less visible in some deploy runners; planner should pick the most visible mechanism available in project ops. |
 | A3 | No other DB tables have direct FK to `jobs.id` besides `social_posts` and `social_media_assets`. | Runtime State Inventory | Cleanup could fail or miss impact; migration must verify FKs before delete. |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **How should `available_cities` behave once public filters always show 4 cities (D-13)?**
-   - What we know: Current API returns active slugs from published jobs; frontend uses it to show/hide chips and redirect invalid selected city. [VERIFIED: public.py, crud/jobs.py, page.tsx, BoardToolbar.tsx]
-   - What's unclear: Whether to keep `available_cities` as active-only for other consumers or return fixed 4-city order for simplicity.
-   - Recommendation: Keep API backward-compatible but have public UI ignore it for visibility and rely on fixed `CITY_OPTIONS`; alternatively return fixed 4 slugs. Planner should pick one and update tests accordingly.
+1. **How should `available_cities` behave once public filters always show 4 cities (D-13)?** (RESOLVED)
+   - Decision (B1-a): Under D-13 and fixed 4-city UI, `available_cities` MUST return only the 4 canonical cities in pt-BR alphabetical order: `["americana","nova-odessa","santa-barbara-doeste","sumare"]` (slugs). No `SBO`, no `remoto`, no legacy city slugs. The public UI ignores `available_cities` for chip visibility (always shows the 4), but the API contract is normalized to the same 4-city list in fixed order for consistency and to prevent drift. Tests must assert the 4-city fixed order.
+   - Rationale: Prevents accidental leakage of old cities and keeps API/UI aligned to the single regional contract.
 
-2. **Where should Remoto textual approximation be added in intent `q` without polluting search?**
-   - What we know: D-06 allows treating remoto/home office as textual approximation in `q` when useful; D-12 forbids applying as city. Current mapper has `approx_terms` mechanism. [VERIFIED: mapper.py, D-06]
-   - What's unclear: Exact token to append (`remoto`, `home office`) and when to avoid duplication.
-   - Recommendation: Add a small explicit rule: if raw text/candidate indicates remote modality and no supported city applies, append `remoto` to `q` only when not already present, mark city ignored with D-07-aligned reason and modality as aproximado/ignorado per contract clarity; cover with tests.
+2. **Where should Remoto textual approximation be added in intent `q` without polluting search?** (RESOLVED)
+   - Decision (B1-b): Remoto textual approximation in intent `q` is **out of scope for Phase 34** and MUST NOT be mapped/applied to any of the 4 supported cities. If user text indicates remoto/home-office/trabalho remoto, intent must treat it as outside regional coverage: do not apply a city filter (city ignored), return clear status/limitation per D-06/D-07, and do **not** inject remoto/home-office tokens into `q` as a city workaround in this phase. This preserves D-12 (no silent coercion). If a future phase wants textual approximation, it must be explicitly planned.
+   - Rationale: Avoids ambiguous search behavior and keeps Phase 34 contract strict (4 cities only, Remoto outside coverage).
 
-3. **Should migration also clean up orphaned `social_media_assets` not tied to deleted jobs?**
-   - What we know: `social_media_assets.job_id` cascades on job delete. Out-of-scope orphans unrelated to city cleanup may exist. [VERIFIED: model/migration]
-   - What's unclear: Whether evidence should include global orphans.
-   - Recommendation: Limit deletion to jobs outside whitelist; report impact counts for rows tied to those jobs. Do not broaden cleanup scope.
+3. **Should migration also clean up orphaned `social_media_assets` not tied to deleted jobs?** (RESOLVED)
+   - Decision: No. Cleanup is limited to jobs outside the 4-city whitelist (all statuses). Evidence/reporting must include impact counts for `social_posts` and `social_media_assets` tied to those deleted jobs (and note `social_post_logs` cascade via `social_posts`). Do not broaden scope to global orphan cleanup in Phase 34.
+
+4. **Migration logging and evidence visibility details** (RESOLVED, B1-c)
+   - Decision: Keep audit trail in Alembic migration logs (stdout/upgrade output). The migration must emit clear blocks labeled `[CITY-34 CLEANUP PRE]` and `[CITY-34 CLEANUP POST]` containing pre counts by `(city,status)` for out-of-whitelist rows, Remoto count separately, total outside whitelist, social impact (`social_posts`, `social_media_assets` tied to affected jobs, note `social_post_logs` cascade), and post summary (remaining outside whitelist expected 0). The committed evidence artifact is `.planning/phases/34-city-contract-cleanup-and-compatibility/34-CLEANUP-EVIDENCE.md`; operators copy/summarize the migration log output into that file (with timestamp/environment) after running in target env. This file is the auditable, versioned record; logs are the execution source-of-truth captured at run time.
 
 ## Environment Availability
 

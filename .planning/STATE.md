@@ -2,14 +2,14 @@
 gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
-status: Roadmap ready
-stopped_at: Phase 34 context gathered
-last_updated: "2026-11-29T05:37:07.955Z"
-last_activity: 2026-11-29 — v1.6 roadmap created
+status: executing
+stopped_at: Phase 34 UI-SPEC approved
+last_updated: "2026-11-29T14:29:51.640Z"
+last_activity: 2026-11-29 -- Phase 34 planning complete
 progress:
   total_phases: 4
   completed_phases: 0
-  total_plans: 0
+  total_plans: 4
   completed_plans: 0
   percent: 0
 ---
@@ -27,8 +27,8 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 
 Phase: 34 of 37 (City Contract, Cleanup, and Compatibility) — Not started
 Plan: —
-Status: Roadmap ready
-Last activity: 2026-11-29 — v1.6 roadmap created
+Status: Ready to execute
+Last activity: 2026-11-29 -- Phase 34 planning complete
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -145,7 +145,7 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 
 ## Session Continuity
 
-Last session: 2026-11-29T05:37:07.901Z
-Stopped at: Phase 34 context gathered
-Resume file: .planning/phases/34-city-contract-cleanup-and-compatibility/34-CONTEXT.md
+Last session: 2026-11-29T13:48:23.771Z
+Stopped at: Phase 34 UI-SPEC approved
+Resume file: .planning/phases/34-city-contract-cleanup-and-compatibility/34-UI-SPEC.md
 Next: `/gsd-discuss-phase 34` — clarify city cleanup evidence/FK audit expectations and confirm Phase 34 scope details before planning

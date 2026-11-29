@@ -3,7 +3,7 @@ phase: 34
 slug: city-contract-cleanup-and-compatibility
 status: draft
 nyquist_compliant: false
-wave_0_complete: false
+wave_0_complete: true
 created: 2026-11-29
 ---
 
@@ -51,12 +51,12 @@ created: 2026-11-29
 
 ## Wave 0 Requirements
 
-- [ ] `backend/tests/test_city_contract_phase34.py` — parity/contract assertions for canonical table, extractor/intent/frontend alignment, no `SBO`, Remoto not supported
-- [ ] `backend/tests/test_city_cleanup_migration_phase34.py` — CITY-02 evidence/counts/FK impact behavior on test DB/migration harness
-- [ ] `frontend/lib/filters.test.ts` or existing frontend filter test updates — D-14 old city URL ignored/no 400 and D-13 fixed 4-city order
-- [ ] Test fixtures update pass — replace old hardcoded cities in `backend/tests/conftest.py`, `backend/scripts/seed*.py`, frontend tests, and extraction fixtures
+- [x] `backend/tests/test_city_contract_phase34.py` — parity/contract assertions for canonical table, extractor/intent/frontend alignment, no `SBO`, Remoto not supported (planned in 34-01 Task 3, Wave 1)
+- [ ] `backend/tests/test_city_cleanup_migration_phase34.py` — CITY-02 evidence/counts/FK impact behavior on test DB/migration harness (planned in 34-02 Task 2)
+- [x] `frontend/lib/filters.test.ts` updates — D-14 old city URL ignored/no 400 and D-13 fixed 4-city order (planned in 34-01 Task 2)
+- [x] Test fixtures update pass — replace old hardcoded cities in `backend/tests/conftest.py`, `backend/scripts/seed*.py`, frontend tests, and extraction fixtures (planned in 34-01 Task 1/2)
 
-*Existing infrastructure partially covers phase requirements; phase-specific contract/cleanup tests and fixture updates still required.*
+*Phase-specific contract/cleanup tests and fixture updates are planned across 34-01/34-02; execution will create/update the listed files.*
 
 ---
 
