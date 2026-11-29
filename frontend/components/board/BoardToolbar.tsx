@@ -27,7 +27,7 @@ const DEBOUNCE_MS = 300;
 export function BoardToolbar({
   filters,
   total,
-  availableCities,
+  availableCities: _availableCities,
 }: BoardToolbarProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -120,10 +120,6 @@ export function BoardToolbar({
     lastCommittedRef.current = "";
   };
 
-  const activeCityOptions = CITY_OPTIONS.filter((option) =>
-    availableCities.includes(option.slug),
-  );
-
   return (
     <div
       className="sticky top-16 z-10 -mx-4 border-b border-line bg-canvas px-4 py-3 sm:mx-0 sm:px-0"
@@ -199,7 +195,7 @@ export function BoardToolbar({
         >
           Todas
         </button>
-        {activeCityOptions.map((option) => {
+        {CITY_OPTIONS.map((option) => {
           const active = filters.city === option.slug;
           return (
             <button

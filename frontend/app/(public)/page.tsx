@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 
 import { AdSlot } from "@/components/board/AdSlot";
 import { isAdsEnabled } from "@/lib/publicEnv";
@@ -53,9 +52,6 @@ export default async function Page({
     : [await fetchBoard(filters), null];
 
   const availableCities = data.available_cities ?? [];
-  if (filters.city && !availableCities.includes(filters.city)) {
-    redirect(buildBoardHref({ ...filters, city: null, page: 1, vaga: null }));
-  }
 
   const totalPages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
   const filtersActive = hasActiveFilters(filters);

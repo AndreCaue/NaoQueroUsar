@@ -39,12 +39,12 @@ describe("appliedParamsToBoardFilters", () => {
     expect(
       appliedParamsToBoardFilters({
         q: "react",
-        city: "sao-paulo",
+        city: "americana",
         sort: "antigas",
       }),
     ).toEqual({
       q: "react",
-      city: "sao-paulo",
+      city: "americana",
       sort: "antigas",
       page: 1,
       vaga: null,
@@ -95,7 +95,7 @@ describe("canApplyChatToBoard", () => {
           degraded: true,
           degradationReason: "chat_disabled",
           q: "react",
-          city: "sao-paulo",
+          city: "americana",
           sort: "antigas",
         }),
       ),
@@ -112,7 +112,7 @@ describe("canApplyChatToBoard", () => {
 
   it("returns true when q, whitelisted city, or sort antigas is present", () => {
     expect(canApplyChatToBoard(interpretation({ q: "react" }))).toBe(true);
-    expect(canApplyChatToBoard(interpretation({ city: "sao-paulo" }))).toBe(true);
+    expect(canApplyChatToBoard(interpretation({ city: "americana" }))).toBe(true);
     expect(canApplyChatToBoard(interpretation({ sort: "antigas" }))).toBe(true);
   });
 });

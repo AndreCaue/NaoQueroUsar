@@ -1,17 +1,15 @@
 /**
- * City map for the public board (D-05/D-06b).
+ * City map for the public board (v1.6 CITY-01/CITY-03, D-11/D-15).
  *
- * The URL and the API speak **slugs** (`sao-paulo`); the UI shows the accented
- * **label** (`São Paulo`); the database stores the accented **canonical** value
- * (`São Paulo`) — see 04-02: `ALLOWED_CITIES` in the extractor is accented.
- * `cityLabel` also accepts the unaccented spelling so stale links or future
- * payloads still render the right label.
+ * The URL and the API speak **slugs** (`americana`); the UI shows the accented
+ * **label** (`Americana`); the database stores the accented **canonical** value.
+ * `cityLabel` also accepts folded/slug forms so stale links still render a label.
  */
 export type CitySlug =
-  | "sao-paulo"
-  | "rio-de-janeiro"
-  | "belo-horizonte"
-  | "remoto";
+  | "americana"
+  | "nova-odessa"
+  | "santa-barbara-doeste"
+  | "sumare";
 
 export interface CityOption {
   slug: CitySlug;
@@ -19,12 +17,20 @@ export interface CityOption {
   canonical: string;
 }
 
+// Fixed pt-BR alphabetical order (D-15): Americana, Nova Odessa,
+// Santa Bárbara d'Oeste, Sumaré.
 export const CITY_OPTIONS: readonly CityOption[] = [
-  { slug: "sao-paulo", label: "São Paulo", canonical: "São Paulo" },
-  { slug: "rio-de-janeiro", label: "Rio de Janeiro", canonical: "Rio de Janeiro" },
-  { slug: "belo-horizonte", label: "Belo Horizonte", canonical: "Belo Horizonte" },
-  { slug: "remoto", label: "Remoto", canonical: "Remoto" },
+  { slug: "americana", label: "Americana", canonical: "Americana" },
+  { slug: "nova-odessa", label: "Nova Odessa", canonical: "Nova Odessa" },
+  {
+    slug: "santa-barbara-doeste",
+    label: "Santa Bárbara d'Oeste",
+    canonical: "Santa Bárbara d'Oeste",
+  },
+  { slug: "sumare", label: "Sumaré", canonical: "Sumaré" },
 ];
+
+const CITY_SLUGS = new Set<string>(CITY_OPTIONS.map((option) => option.slug));
 
 /** Case- and accent-insensitive comparison key. */
 function fold(value: string): string {
@@ -35,6 +41,22 @@ function fold(value: string): string {
     .toLowerCase();
 }
 
+/**
+ * Safe explicit variants only (D-09/D-10). Do NOT include ambiguous
+ * abbreviations (e.g. SBO) or old/removed cities/remoto aliases.
+ */
+export const CITY_ALIASES: Readonly<Record<string, CitySlug>> = {
+  americana: "americana",
+  "nova odessa": "nova-odessa",
+  "nova-odessa": "nova-odessa",
+  sumare: "sumare",
+  "santa barbara d oeste": "santa-barbara-doeste",
+  "santa barbara d'oeste": "santa-barbara-doeste",
+  "santa barbara doeste": "santa-barbara-doeste",
+  "santa-barbara-d-oeste": "santa-barbara-doeste",
+  "santa-barbara-doeste": "santa-barbara-doeste",
+};
+
 const CITY_TEXT_TO_SLUG: ReadonlyMap<string, CitySlug> = (() => {
   const entries: Array<[string, CitySlug]> = [];
   for (const option of CITY_OPTIONS) {
@@ -42,20 +64,7 @@ const CITY_TEXT_TO_SLUG: ReadonlyMap<string, CitySlug> = (() => {
     entries.push([fold(option.label), option.slug]);
     entries.push([fold(option.canonical), option.slug]);
   }
-  const aliases: Array<[string, CitySlug]> = [
-    ["sp", "sao-paulo"],
-    ["sao paulo", "sao-paulo"],
-    ["rj", "rio-de-janeiro"],
-    ["rio", "rio-de-janeiro"],
-    ["rio de janeiro", "rio-de-janeiro"],
-    ["bh", "belo-horizonte"],
-    ["belo horizonte", "belo-horizonte"],
-    ["remoto", "remoto"],
-    ["home office", "remoto"],
-    ["home-office", "remoto"],
-    ["trabalho remoto", "remoto"],
-  ];
-  for (const [alias, slug] of aliases) {
+  for (const [alias, slug] of Object.entries(CITY_ALIASES)) {
     entries.push([fold(alias), slug]);
   }
   return new Map(entries);
@@ -82,12 +91,16 @@ export function cityBySlug(slug: string | null): CityOption | undefined {
     return undefined;
   }
   const key = slug.trim().toLowerCase();
+  if (!CITY_SLUGS.has(key)) {
+    return undefined;
+  }
   return CITY_OPTIONS.find((option) => option.slug === key);
 }
 
 /**
  * Resolve free text to a supported city slug (exact, accent/case-insensitive).
- * Matches slugs/labels/canonicals and safe aliases; returns null for non-matches.
+ * Matches slugs/labels/canonicals and safe explicit aliases; returns null for
+ * old/ambiguous/remote/SBO inputs and non-matches (D-09/D-10).
  */
 export function resolveCitySlugFromText(
   value: string | null | undefined,
