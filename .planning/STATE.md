@@ -2,14 +2,14 @@
 gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
-status: verifying
+status: executing
 stopped_at: Phase 34 context updated (gap closure/handoff decisions)
-last_updated: "2026-11-29T21:23:14.708Z"
-last_activity: 2026-11-29 -- Completed Phase 35 salary normalization (verified)
+last_updated: "2026-11-29T23:33:47.822Z"
+last_activity: 2026-11-29 -- Phase 34 planning complete
 progress:
   total_phases: 4
   completed_phases: 2
-  total_plans: 7
+  total_plans: 3
   completed_plans: 7
   percent: 50
 ---
@@ -27,8 +27,8 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 
 Phase: 35 (salary-default-normalization) — COMPLETE
 Plan: 1 of 1 complete
-Status: Phase 35 verified and complete
-Last activity: 2026-11-29 -- Completed Phase 35 salary normalization (verified)
+Status: Ready to execute
+Last activity: 2026-11-29 -- Phase 34 planning complete
 
 Progress: [█████░░░░░] 50%
 
@@ -103,6 +103,7 @@ None.
 ### Blockers/Concerns
 
 - **Phase 34 CITY-02 operational handoff:** `34-CLEANUP-EVIDENCE.md` ainda PENDENTE de execução real no ambiente alvo. Handoff explícito (D-18/D-20/D-21): não bloqueia fechamento do milestone v1.6, mas cleanup operacional só fecha com evidência real preenchida (PRE/POST logs, contagens por cidade/status, Remoto, impacto social, ambiente, timestamp UTC, operador; `remaining_outside_whitelist=0`).
+- **Phase 34 gap-replan decision-coverage override (2026-11-29):** `--gaps` replan criou apenas 34-07/34-08 para gaps remanescentes. Gate 13a reportou 0/25 D-NN citados porque D-01..D-16/D-24/D-25 foram implementados nos planos 34-01..34-06; D-17..D-23 são decisões de handoff/gap parcialmente referenciadas por contexto. Usuário optou por "Proceed anyway"; verify-phase pode re-superficiar.
 - **v1.6 open decisions:** Exact "criar vaga revisada" trigger touchpoints; FB auto-fill generation mode (template preferred vs LLM with strict budget); FB not-ready contract interaction with `publish_enabled`/approve flow; city cleanup FK audit and pre-count/export evidence; salary `exclude_unset`/partial update semantics.
 - **v1.5 open decisions (carry-over, out of v1.6 scope unless pulled in):** Image origin, card format/storage/serving, image generation strategy, and token renewal/alert strategy.
 - **Meta platform verification:** Permissions/scopes/App Review/roles/tasks/Page↔IG linkage assumptions need confirmation against current Meta dashboard/app mode before live rollout.
