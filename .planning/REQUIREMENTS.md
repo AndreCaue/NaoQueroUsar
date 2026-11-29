@@ -19,8 +19,8 @@ Requirements for milestone v1.6: Ajustes Admin, Cidades e Social. Each maps to r
 
 ### Salário
 
-- [ ] **SALR-01**: Na extração de novas vagas, salário ausente/vazio/em branco é normalizado para `"A combinar"`.
-- [ ] **SALR-02**: Ao editar/salvar/revisar vaga no admin, salário ausente/vazio/em branco é normalizado para `"A combinar"`; valores explícitos não vazios são preservados; sem backfill em vagas existentes não tocadas.
+- [x] **SALR-01**: Na extração de novas vagas, salário ausente/vazio/em branco é normalizado para `"A combinar"`.
+- [x] **SALR-02**: Ao editar/salvar/revisar vaga no admin, salário ausente/vazio/em branco é normalizado para `"A combinar"`; valores explícitos não vazios são preservados; sem backfill em vagas existentes não tocadas.
 
 ### Social Drafts
 
@@ -63,8 +63,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CITY-01 | Phase 34 | Pending |
 | CITY-02 | Phase 34 | Pending |
 | CITY-03 | Phase 34 | Pending |
-| SALR-01 | Phase 35 | Pending |
-| SALR-02 | Phase 35 | Pending |
+| SALR-01 | Phase 35 | Complete |
+| SALR-02 | Phase 35 | Complete |
 | SOCL-01 | Phase 36 | Pending |
 | SOCL-02 | Phase 36 | Pending |
 | SOCL-03 | Phase 36 | Pending |

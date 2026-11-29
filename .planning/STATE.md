@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
 status: executing
-stopped_at: Phase 35 UI-SPEC approved
-last_updated: "2026-11-29T19:52:15.394Z"
-last_activity: 2026-11-29 -- Phase 34 execution started
+stopped_at: Phase 35 plan 01 complete; awaiting verification
+last_updated: "2026-11-29T20:30:00.000Z"
+last_activity: 2026-11-29 -- Completed 35-01 salary normalization
 progress:
   total_phases: 4
   completed_phases: 1
-  total_plans: 6
-  completed_plans: 6
-  percent: 25
+  total_plans: 1
+  completed_plans: 1
+  percent: 100
 ---
 
 # Project State
@@ -21,16 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-29)
 
 **Core value:** Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos — sem cadastro, sem login, sem fricção.
-**Current focus:** Phase 34 — city-contract-cleanup-and-compatibility
+**Current focus:** Phase 35 — salary-default-normalization
 
 ## Current Position
 
-Phase: 34 (city-contract-cleanup-and-compatibility) — EXECUTING
-Plan: 1 of 6
-Status: Executing Phase 34
-Last activity: 2026-11-29 -- Phase 34 execution started
+Phase: 35 (salary-default-normalization) — PLAN COMPLETE, AWAITING VERIFICATION
+Plan: 1 of 1 complete
+Status: Awaiting phase verification
+Last activity: 2026-11-29 -- Completed 35-01 salary normalization
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -63,7 +63,7 @@ Progress: [░░░░░░░░░░] 0%
 | 32 | 2/2 | Complete |
 | 33 | 1/1 | Complete |
 | 34 | 0/TBD | Not started |
-| 35 | 0/TBD | Not started |
+| 35 | 1/1 | Plan complete (unverified) |
 | 36 | 0/TBD | Not started |
 | 37 | 0/TBD | Not started |
 
@@ -86,6 +86,7 @@ Recent decisions affecting current work:
 - [Phase 29]: IG media hash uses only card-relevant job fields; contact-only edits do not invalidate version hash
 - [Phase 29]: Integrations UI shows additive IG readiness with actionable pt-BR states; META-03 live Meta verification is explicit handoff (D-15)
 - [Phase 33]: Audit reconciliation closed by objective evidence only: 30-VERIFICATION passed 4/4 (REVW-01, 30-03 commit 9f58c15, history preserved), 32-VERIFICATION passed with 9/9 automated + 32-HUMAN-UAT 4/4, 31-VALIDATION normalized (phase-level evidence, no Nyquist fabrication), REQUIREMENTS 17/17 coherent.
+- [Phase 35]: Salary normalized only on touched write boundaries (admin PUT explicit/omitted semantics, approve, extraction/API persist); no DB backfill and no UI fallback.
 - [v1.6 Roadmap]: 4 phases (34-37), coarse granularity, continuing from Phase 33. All 9 v1.6 requirements mapped (NAV/CITY/SALR/SOCL). Dependency chain: city contract/cleanup -> salary normalization -> social draft auto-prefill/readiness UX -> admin nav polish/regression sweep.
 
 ### Roadmap Flags (v1.6)
