@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from urllib.parse import urlencode
 
 from app.core.config import Settings, get_settings
 from app.deps import get_session, require_admin
@@ -41,13 +42,32 @@ MISSING_META_CONFIG_DETAIL = "Integração com Facebook não configurada"
 META_OAUTH_SCOPES = "pages_show_list,pages_manage_posts,pages_read_engagement"
 
 
-def _safe_redirect(result: str, *, reason: str | None = None, pending: str | None = None) -> RedirectResponse:
-    # Never include tokens/secrets/code/provider internals in redirect URLs.
-    url = f"/admin/integracoes?result={result}"
+def _safe_redirect(
+    settings: Settings,
+    result: str,
+    *,
+    reason: str | None = None,
+    pending: str | None = None,
+) -> RedirectResponse:
+    # Always redirect to the configured frontend, never to a relative backend URL.
+    site_url = str(settings.SITE_PUBLIC_URL or "").strip().rstrip("/")
+
+    if not site_url:
+        logger.error("meta_oauth_frontend_url_not_configured")
+        raise HTTPException(
+            status_code=503,
+            detail="URL pública do frontend não configurada",
+        )
+
+    params = {"result": result}
+
     if pending and result == "select_page":
-        url += f"&pending={pending}"
+        params["pending"] = pending
     elif reason and result == "error":
-        url += f"&reason={reason}"
+        params["reason"] = reason
+
+    url = f"{site_url}/admin/integracoes?{urlencode(params)}"
+
     return RedirectResponse(url=url, status_code=302)
 
 
@@ -65,6 +85,62 @@ async def start_meta_oauth(
 
 
 @router.get("/meta/oauth/callback")
+# async def meta_oauth_callback(
+#     request: Request,
+#     session: DbSession,
+#     settings: AppSettings,
+#     code: str | None = Query(default=None),
+#     state: str | None = Query(default=None),
+#     error: str | None = Query(default=None),
+#     error_reason: str | None = Query(default=None),
+#     error_description: str | None = Query(default=None),
+# ) -> RedirectResponse:
+#     # Browser redirect endpoint: no Bearer auth, protected by signed state validation in service.
+#     _ = (request, error_reason, error_description)
+#     try:
+#         outcome = await complete_oauth_callback(
+#             session,
+#             code=code,
+#             state=state,
+#             error=error,
+#             settings=settings,
+#         )
+#     except Exception:  # noqa: BLE001 - callback must fail safe with redirect
+#         await session.rollback()
+#         logger.warning("meta_oauth_callback_failed_safe")
+#         return _safe_redirect("error", reason="callback_failed")
+
+#     result = str(outcome.get("result") or "error")
+#     if result == "connected":
+#         await session.commit()
+#         return _safe_redirect("connected")
+#     if result == "select_page":
+#         pending_nonce = str(outcome.get("pending_nonce") or outcome.get("pending") or "")
+#         if not pending_nonce:
+#             await session.rollback()
+#             return _safe_redirect("error", reason="pending_selection")
+#         await session.commit()
+#         return _safe_redirect("select_page", pending=pending_nonce)
+#     if result == "cancelled":
+#         await session.rollback()
+#         return _safe_redirect("cancelled")
+
+#     await session.rollback()
+#     reason = str(outcome.get("reason") or "error")
+#     if reason in {"invalid_state", "needs_reconnect", "not_configured", "no_pages", "transient"}:
+#         safe_reason = "invalid_state" if reason == "invalid_state" else reason
+#     else:
+#         safe_reason = "oauth_error"
+#     if reason == "needs_reconnect":
+#         # Definitive validation failure during callback should not persist connected state.
+#         # Service may have marked needs_reconnect in specific flows; commit only safe state transitions it performed.
+#         try:
+#             await session.commit()
+#         except Exception:  # noqa: BLE001
+#             await session.rollback()
+#         return _safe_redirect("error", reason="needs_reconnect")
+#     return _safe_redirect("error", reason=safe_reason)
+@router.get("/meta/oauth/callback")
 async def meta_oauth_callback(
     request: Request,
     session: DbSession,
@@ -77,6 +153,7 @@ async def meta_oauth_callback(
 ) -> RedirectResponse:
     # Browser redirect endpoint: no Bearer auth, protected by signed state validation in service.
     _ = (request, error_reason, error_description)
+
     try:
         outcome = await complete_oauth_callback(
             session,
@@ -85,42 +162,77 @@ async def meta_oauth_callback(
             error=error,
             settings=settings,
         )
-    except Exception:  # noqa: BLE001 - callback must fail safe with redirect
+    except Exception:
         await session.rollback()
         logger.warning("meta_oauth_callback_failed_safe")
-        return _safe_redirect("error", reason="callback_failed")
+        return _safe_redirect(
+            settings,
+            "error",
+            reason="callback_failed",
+        )
 
     result = str(outcome.get("result") or "error")
+
     if result == "connected":
         await session.commit()
-        return _safe_redirect("connected")
+        return _safe_redirect(settings, "connected")
+
     if result == "select_page":
-        pending_nonce = str(outcome.get("pending_nonce") or outcome.get("pending") or "")
+        pending_nonce = str(
+            outcome.get("pending_nonce") or outcome.get("pending") or ""
+        )
+
         if not pending_nonce:
             await session.rollback()
-            return _safe_redirect("error", reason="pending_selection")
+            return _safe_redirect(
+                settings,
+                "error",
+                reason="pending_selection",
+            )
+
         await session.commit()
-        return _safe_redirect("select_page", pending=pending_nonce)
+        return _safe_redirect(
+            settings,
+            "select_page",
+            pending=pending_nonce,
+        )
+
     if result == "cancelled":
         await session.rollback()
-        return _safe_redirect("cancelled")
+        return _safe_redirect(settings, "cancelled")
 
     await session.rollback()
+
     reason = str(outcome.get("reason") or "error")
-    if reason in {"invalid_state", "needs_reconnect", "not_configured", "no_pages", "transient"}:
+
+    if reason in {
+        "invalid_state",
+        "needs_reconnect",
+        "not_configured",
+        "no_pages",
+        "transient",
+    }:
         safe_reason = "invalid_state" if reason == "invalid_state" else reason
     else:
         safe_reason = "oauth_error"
+
     if reason == "needs_reconnect":
-        # Definitive validation failure during callback should not persist connected state.
-        # Service may have marked needs_reconnect in specific flows; commit only safe state transitions it performed.
         try:
             await session.commit()
-        except Exception:  # noqa: BLE001
+        except Exception:
             await session.rollback()
-        return _safe_redirect("error", reason="needs_reconnect")
-    return _safe_redirect("error", reason=safe_reason)
 
+        return _safe_redirect(
+            settings,
+            "error",
+            reason="needs_reconnect",
+        )
+
+    return _safe_redirect(
+        settings,
+        "error",
+        reason=safe_reason,
+    )
 
 @router.get("/meta/status", response_model=MetaIntegrationStatus)
 async def get_meta_status(
