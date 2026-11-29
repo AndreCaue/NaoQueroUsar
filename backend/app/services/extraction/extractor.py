@@ -276,6 +276,9 @@ def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None,
         "benefits": row.benefits,
     }
     for name, value in minor.items():
+        if value and not str(value).strip():
+            minor[name] = None
+            continue
         if value and not is_grounded(value, haystack):
             minor[name] = None
             needs_review_reasons.append(f"campo '{name}' não confere com o texto-fonte")
@@ -287,6 +290,8 @@ def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None,
     minor["benefits"] = _clip(
         minor["benefits"], BENEFITS_MAX, "benefits", needs_review_reasons
     )
+    salary_value = minor["salary"]
+    minor["salary"] = salary_value.strip() if salary_value and salary_value.strip() else "A combinar"
 
     # City grounding (D-06): try the RAW form first, then the MAPPED canonical
     # ("SP" in the source ~ "São Paulo"; "São Paulo" in the source ~ mapped

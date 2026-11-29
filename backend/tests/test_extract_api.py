@@ -389,3 +389,40 @@ async def test_extract_commit_failure_rolls_back_no_rows(client, admin_password,
     from sqlalchemy import select
     jobs = list((await db_session.execute(select(Job))).scalars().all())
     assert jobs == []
+
+
+async def test_extract_normalizes_missing_salary_to_a_combinar(
+    client, admin_password, db_session, monkeypatch
+):
+    token = await _get_admin_token(client, admin_password)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "test-key")
+
+    candidate = _make_candidate(salary=None)
+    result = _make_result(
+        kept=[(candidate, CandidateOutcome.save)],
+        discarded=[],
+        detected_count=1,
+        extracted_count=1,
+        divergent=False,
+        truncated=False,
+        chunks=1,
+    )
+
+    async def fake_extract_jobs(text, s):
+        return result
+
+    monkeypatch.setattr(extract_module, "extract_jobs", fake_extract_jobs)
+
+    resp = await client.post(
+        "/api/v1/admin/extract",
+        json={"text": "texto bruto"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200
+
+    from sqlalchemy import select
+
+    jobs = list((await db_session.execute(select(Job))).scalars().all())
+    assert len(jobs) == 1
+    assert jobs[0].salary == "A combinar"

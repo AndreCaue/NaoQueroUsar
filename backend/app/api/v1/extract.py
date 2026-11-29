@@ -104,13 +104,19 @@ async def extract_admin(
 
     rows: list[dict[str, Any]] = []
     for candidate, outcome in result.kept:
+        salary_value = candidate.salary
+        normalized_salary = (
+            salary_value.strip()
+            if salary_value and salary_value.strip()
+            else "A combinar"
+        )
         rows.append(
             {
                 "title": candidate.title,
                 "company": candidate.company,
                 "activities": candidate.activities,
                 "requirements": candidate.requirements,
-                "salary": candidate.salary,
+                "salary": normalized_salary,
                 "benefits": candidate.benefits,
                 "city": candidate.city,
                 "contact_email": candidate.contact_email,
