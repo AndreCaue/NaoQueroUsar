@@ -2,15 +2,15 @@
 gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
-status: ready
-stopped_at: Phase 35 complete
-last_updated: "2026-11-29T20:40:00.000Z"
+status: verifying
+stopped_at: Phase 34 context updated (gap closure/handoff decisions)
+last_updated: "2026-11-29T21:23:14.708Z"
 last_activity: 2026-11-29 -- Completed Phase 35 salary normalization (verified)
 progress:
   total_phases: 4
   completed_phases: 2
-  total_plans: 1
-  completed_plans: 1
+  total_plans: 7
+  completed_plans: 7
   percent: 50
 ---
 
@@ -102,6 +102,7 @@ None.
 
 ### Blockers/Concerns
 
+- **Phase 34 CITY-02 operational handoff:** `34-CLEANUP-EVIDENCE.md` ainda PENDENTE de execução real no ambiente alvo. Handoff explícito (D-18/D-20/D-21): não bloqueia fechamento do milestone v1.6, mas cleanup operacional só fecha com evidência real preenchida (PRE/POST logs, contagens por cidade/status, Remoto, impacto social, ambiente, timestamp UTC, operador; `remaining_outside_whitelist=0`).
 - **v1.6 open decisions:** Exact "criar vaga revisada" trigger touchpoints; FB auto-fill generation mode (template preferred vs LLM with strict budget); FB not-ready contract interaction with `publish_enabled`/approve flow; city cleanup FK audit and pre-count/export evidence; salary `exclude_unset`/partial update semantics.
 - **v1.5 open decisions (carry-over, out of v1.6 scope unless pulled in):** Image origin, card format/storage/serving, image generation strategy, and token renewal/alert strategy.
 - **Meta platform verification:** Permissions/scopes/App Review/roles/tasks/Page↔IG linkage assumptions need confirmation against current Meta dashboard/app mode before live rollout.
@@ -146,7 +147,7 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 
 ## Session Continuity
 
-Last session: 2026-11-29T20:40:00.000Z
-Stopped at: Phase 35 complete (verified)
-Resume file: .planning/phases/35-salary-default-normalization/35-VERIFICATION.md
+Last session: 2026-11-29T21:23:14.685Z
+Stopped at: Phase 34 context updated (gap closure/handoff decisions)
+Resume file: .planning/phases/34-city-contract-cleanup-and-compatibility/34-CONTEXT.md
 Next: `/gsd-discuss-phase 34` — Phase 35 is complete, but roadmap dependency order places Phase 34 before Phase 36; confirm whether to execute Phase 34 next
