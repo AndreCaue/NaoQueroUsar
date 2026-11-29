@@ -4,8 +4,8 @@ milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
 status: executing
 stopped_at: Phase 34 UI-SPEC approved
-last_updated: "2026-11-29T14:29:51.640Z"
-last_activity: 2026-11-29 -- Phase 34 planning complete
+last_updated: "2026-11-29T14:33:18.026Z"
+last_activity: 2026-11-29 -- Phase 34 execution started
 progress:
   total_phases: 4
   completed_phases: 0
@@ -21,14 +21,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-29)
 
 **Core value:** Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos — sem cadastro, sem login, sem fricção.
-**Current focus:** v1.6 Ajustes Admin, Cidades e Social — Phase 34: City Contract, Cleanup, and Compatibility
+**Current focus:** Phase 34 — city-contract-cleanup-and-compatibility
 
 ## Current Position
 
-Phase: 34 of 37 (City Contract, Cleanup, and Compatibility) — Not started
-Plan: —
-Status: Ready to execute
-Last activity: 2026-11-29 -- Phase 34 planning complete
+Phase: 34 (city-contract-cleanup-and-compatibility) — EXECUTING
+Plan: 1 of 4
+Status: Executing Phase 34
+Last activity: 2026-11-29 -- Phase 34 execution started
 
 Progress: [░░░░░░░░░░] 0%
 

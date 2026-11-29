@@ -136,7 +136,7 @@
 | 31. Independent Publish Pipeline | v1.5 | 2/2 | Complete | 2026-11-25 |
 | 32. Hardening, Regression & Operations | v1.5 | 2/2 | Complete | 2026-11-26 |
 | 33. v1.5 Verification & Traceability Reconciliation | v1.5 | 1/1 | Complete | 2026-11-27 |
-| 34. City Contract, Cleanup, and Compatibility | v1.6 | 0/TBD | Not started | - |
+| 34. City Contract, Cleanup, and Compatibility | v1.6 | 1/4 | In Progress|  |
 | 35. Salary Default Normalization | v1.6 | 0/TBD | Not started | - |
 | 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 0/TBD | Not started | - |
 | 37. Admin Navigation Polish and Regression Sweep | v1.6 | 0/TBD | Not started | - |
