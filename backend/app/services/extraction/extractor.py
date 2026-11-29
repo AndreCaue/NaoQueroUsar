@@ -35,6 +35,7 @@ import asyncio
 import inspect
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Awaitable, Callable
@@ -51,28 +52,43 @@ from app.services.extraction.grounding import is_grounded, normalize_for_groundi
 from app.services.extraction.phones import normalize_phone
 from app.services.extraction.schema import ExtractedJobRaw, JobCandidate
 
-# --- D-06 city table --------------------------------------------------------
+# --- City contract (D-09/D-10/D-11/D-15) ------------------------------------
 
 ALLOWED_CITIES: tuple[str, ...] = (
-    "São Paulo",
-    "Rio de Janeiro",
-    "Belo Horizonte",
-    "Remoto",
+    "Americana",
+    "Nova Odessa",
+    "Santa Bárbara d'Oeste",
+    "Sumaré",
 )
 
-# Obvious variants only — deliberately small and explicit (D-06). Canonical
-# spellings (any case, with accents) are matched by ALLOWED_CITIES below.
+# Obvious, safe variants only — explicit table (D-09/D-10). No SBO, no Remoto,
+# no home office, no legacy capitals. Canonical spellings (any case, with
+# accents) are matched by ALLOWED_CITIES below.
 CITY_MAP: dict[str, str] = {
-    "sp": "São Paulo",
-    "sao paulo": "São Paulo",
-    "rj": "Rio de Janeiro",
-    "rio": "Rio de Janeiro",
-    "rio de janeiro": "Rio de Janeiro",
-    "bh": "Belo Horizonte",
-    "belo horizonte": "Belo Horizonte",
-    "remoto": "Remoto",
-    "home office": "Remoto",
+    "americana": "Americana",
+    "nova odessa": "Nova Odessa",
+    "nova-odessa": "Nova Odessa",
+    "sumare": "Sumaré",
+    "sumaré": "Sumaré",
+    "santa barbara d oeste": "Santa Bárbara d'Oeste",
+    "santa barbara d'oeste": "Santa Bárbara d'Oeste",
+    "santa barbara d\u2019oeste": "Santa Bárbara d'Oeste",
+    "santa bárbara d oeste": "Santa Bárbara d'Oeste",
+    "santa bárbara d'oeste": "Santa Bárbara d'Oeste",
+    "santa bárbara d\u2019oeste": "Santa Bárbara d'Oeste",
+    "santa barbara doeste": "Santa Bárbara d'Oeste",
+    "santa bárbara doeste": "Santa Bárbara d'Oeste",
+    "santa-barbara-doeste": "Santa Bárbara d'Oeste",
 }
+
+_REMOTE_CITY_VARIANTS: frozenset[str] = frozenset(
+    {
+        "remoto",
+        "home office",
+        "home-office",
+        "trabalho remoto",
+    }
+)
 
 _STATE_SUFFIX = re.compile(r"\s*/\s*[a-zA-Z]{2}\s*$")
 
@@ -123,8 +139,18 @@ class ExtractionResult:
     chunks: int
 
 
+def _fold_city_text(value: str) -> str:
+    normalized = unicodedata.normalize("NFD", value or "")
+    without = "".join(ch for ch in normalized if unicodedata.category(ch) != "Mn")
+    return " ".join(without.lower().replace("-", " ").split())
+
+
+def _is_remote_city_variant(value: str | None) -> bool:
+    return _fold_city_text(value or "") in _REMOTE_CITY_VARIANTS
+
+
 def normalize_city(raw_city: str | None) -> str:
-    """Map an obvious variant onto the canonical city (D-06); else return the raw text."""
+    """Map an obvious safe variant onto the canonical 4-city contract; else return raw text."""
     raw = (raw_city or "").strip()
     key = _STATE_SUFFIX.sub("", raw.lower()).strip()
     key = " ".join(key.split())
@@ -285,12 +311,21 @@ def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None,
         raw_city=raw_city,
     )
 
-    # WR-01: a blank city is a MISSING city (never a silent save); anything
-    # else outside the canonical set keeps its raw text and needs review (D-06).
+    # WR-01/D-05/D-12: blank city is missing; remote-like or out-of-whitelist
+    # keeps raw text, never coerced, and is flagged as needs_review with clear pt-BR reason.
+    supported_cities_ptbr = "Americana, Nova Odessa, Santa Bárbara d'Oeste, Sumaré"
     if not raw_city:
         needs_review_reasons.append("cidade ausente ou vazia no texto-fonte")
+    elif _is_remote_city_variant(raw_city) or _is_remote_city_variant(city):
+        needs_review_reasons.append(
+            "cidade 'Remoto' fora da cobertura regional atual "
+            f"(cidades suportadas: {supported_cities_ptbr})"
+        )
     elif city not in ALLOWED_CITIES:
-        needs_review_reasons.append("cidade fora do conjunto permitido (D-06)")
+        needs_review_reasons.append(
+            "cidade fora da whitelist regional "
+            f"(cidades suportadas: {supported_cities_ptbr})"
+        )
 
     if needs_review_reasons:
         return candidate, CandidateOutcome.save_needs_review, None

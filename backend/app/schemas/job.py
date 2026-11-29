@@ -170,7 +170,7 @@ class JobUpdate(BaseModel):
             raise ValueError("Cidade é obrigatória")
         resolved = resolve_city(value)
         if resolved is None:
-            raise ValueError("Cidade inválida")
+            raise ValueError("Cidade inválida. Use uma das cidades suportadas: Americana, Nova Odessa, Santa Bárbara d'Oeste, Sumaré.")
         return resolved
 
     @field_validator("contact_email")

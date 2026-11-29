@@ -32,18 +32,25 @@ _SORT_OLD_RE = re.compile(r"\b(mais\s+antigas?|antigas?|mais\s+velhas?|velhas?)\
 _GENERIC_Q_TERMS = {"vaga", "vagas", "emprego", "empregos", "trabalho", "trabalhos"}
 
 _RAW_TEXT_CITY_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
-    ("São Paulo", (re.compile(r"\bsp\b"), re.compile(r"\bsao\s+paulo\b"))),
-    ("Rio de Janeiro", (re.compile(r"\brj\b"), re.compile(r"\brio\s+de\s+janeiro\b"))),
-    ("Belo Horizonte", (re.compile(r"\bbh\b"), re.compile(r"\bbelo\s+horizonte\b"))),
+    ("Americana", (re.compile(r"\bamericana\b"),)),
+    ("Nova Odessa", (re.compile(r"\bnova\s+odessa\b"),)),
     (
-        "Remoto",
+        "Santa Bárbara d'Oeste",
         (
-            re.compile(r"\bremoto\b"),
-            re.compile(r"\bhome[\s-]?office\b"),
-            re.compile(r"\btrabalho\s+remoto\b"),
+            re.compile(r"\bsanta\s+barbara\s+d\s*['\u2019]?\s*oeste\b"),
+            re.compile(r"\bsanta\s+barbara\s+doeste\b"),
         ),
     ),
+    ("Sumaré", (re.compile(r"\bsumare\b"),)),
 )
+
+_REMOTE_TEXT_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bremoto\b"),
+    re.compile(r"\bhome[\s-]?office\b"),
+    re.compile(r"\btrabalho\s+remoto\b"),
+)
+
+SUPPORTED_CITIES_PTBR = "Americana, Nova Odessa, Santa Bárbara d'Oeste, Sumaré"
 
 
 def _strip_accents_lower(value: str) -> str:
@@ -78,8 +85,15 @@ def _detect_explicit_sort(raw_text: str) -> tuple[str | None, str | None]:
     return None, None
 
 
+def _is_remote_text(value: str | None) -> bool:
+    normalized = _strip_accents_lower(value or "")
+    if not normalized.strip():
+        return False
+    return any(pattern.search(normalized) for pattern in _REMOTE_TEXT_PATTERNS)
+
+
 def _detect_city_from_raw_text(raw_text: str) -> tuple[str | None, str]:
-    """Detect unambiguous whitelist city mentions from raw text (accent-insensitive)."""
+    """Detect unambiguous 4-city whitelist mentions from raw text (accent-insensitive)."""
     normalized = _strip_accents_lower(raw_text or "")
     if not normalized.strip():
         return None, "missing"
@@ -98,38 +112,30 @@ def _detect_city_from_raw_text(raw_text: str) -> tuple[str | None, str]:
 
 
 def _resolve_city_safe(raw_city: str | None, raw_text: str = "") -> tuple[str | None, str]:
-    """Resolve city via whitelist/obvious-safe mentions. Returns (applied, reason_code)."""
+    """Resolve city via 4-city whitelist/obvious-safe mentions. Returns (applied, reason_code)."""
     # Explicit candidate first
     if raw_city:
         normalized = _normalize_whitespace(raw_city).lower()
-        # obvious safe remote/home-office mentions
-        if normalized in {"home office", "home-office", "trabalho remoto", "remoto"}:
-            return "Remoto", "normalized"
+        # Remote/home-office is outside regional coverage and must never become a city filter (D-06/D-12).
+        if normalized in {"home office", "home-office", "trabalho remoto", "remoto"} or _is_remote_text(raw_city):
+            return None, "remote_outside_coverage"
         # reject clear non-city modalities
         if normalized in {"hibrido", "híbrido", "presencial"}:
             return None, "not_in_whitelist"
-
-        # Safe abbreviations / common aliases (whitelist only)
-        abbr = _strip_accents_lower(normalized)
-        abbr_map = {
-            "sp": "São Paulo",
-            "sao paulo": "São Paulo",
-            "rj": "Rio de Janeiro",
-            "rio": "Rio de Janeiro",
-            "rio de janeiro": "Rio de Janeiro",
-            "bh": "Belo Horizonte",
-            "belo horizonte": "Belo Horizonte",
-        }
-        if abbr in abbr_map:
-            return abbr_map[abbr], "normalized"
 
         resolved = resolve_city(raw_city)
         if resolved:
             return resolved, "normalized"
         return None, "not_in_whitelist"
 
-    # Fallback: deterministic whitelist detection in raw text when candidate absent
-    return _detect_city_from_raw_text(raw_text)
+    # Fallback: deterministic 4-city whitelist detection in raw text when candidate absent
+    detected, reason = _detect_city_from_raw_text(raw_text)
+    if detected is not None:
+        return detected, reason
+    # If raw text only mentions remote-like terms and no supported city, do not apply city filter.
+    if reason == "missing" and _is_remote_text(raw_text):
+        return None, "remote_outside_coverage"
+    return detected, reason
 
 
 def _clean_q_terms(q: str | None) -> str | None:
@@ -313,7 +319,9 @@ def map_intent(candidate: IntentLLMOutput, raw_text: str = "") -> IntentContract
 
     has_supported_raw_signal = raw_city_reason in {"normalized", "conflict_resolved"} or raw_detected_city is not None
     has_nl_conflict_sep = bool(re.search(r"\b(ou|or|vs)\b", normalized_raw))
-    supported_city_sep_pattern = r"sp|rj|bh|remoto|sao\s+paulo|rio\s+de\s+janeiro|belo\s+horizonte|home\s*-?\s*office|trabalho\s+remoto"
+    supported_city_sep_pattern = (
+        r"americana|nova\s+odessa|sumare|santa\s+barbara\s+d\s*['\u2019]?\s*oeste|santa\s+barbara\s+doeste"
+    )
     has_slash_city_alt = bool(
         re.search(
             rf"(\b(?:{supported_city_sep_pattern})\b\s*/|/\s*\b(?:{supported_city_sep_pattern})\b)",
@@ -374,12 +382,21 @@ def map_intent(candidate: IntentLLMOutput, raw_text: str = "") -> IntentContract
             else:
                 city_reason = "Cidade aplicada via whitelist segura."
         else:
-            if city_reason_code == "not_in_whitelist":
+            if city_reason_code == "remote_outside_coverage":
                 city_status = FieldStatus.IGNORADO
-                city_reason = "Cidade fora da whitelist suportada; não aplicada."
+                city_reason = (
+                    "Cidade 'Remoto' fora da cobertura regional atual; não aplicada. "
+                    f"Cidades suportadas: {SUPPORTED_CITIES_PTBR}."
+                )
+            elif city_reason_code == "not_in_whitelist":
+                city_status = FieldStatus.IGNORADO
+                city_reason = (
+                    "Cidade fora da whitelist regional; não aplicada. "
+                    f"Cidades suportadas: {SUPPORTED_CITIES_PTBR}."
+                )
             elif city_reason_code == "conflict_resolved":
                 city_status = FieldStatus.IGNORADO
-                city_reason = "Múltiplas cidades mencionadas geraram conflito; nenhuma cidade aplicada."
+                city_reason = "Múltiplas cidades incompatíveis; nenhuma cidade aplicada."
             elif city_reason_code == "missing":
                 city_status = FieldStatus.IGNORADO
                 city_reason = "Cidade não informada; nenhum filtro de cidade aplicado."
@@ -490,19 +507,23 @@ def map_intent(candidate: IntentLLMOutput, raw_text: str = "") -> IntentContract
                 if influenced:
                     break
 
-        # Remoto as modality is effectively represented via applied city (aplicado for city)
-        if field_name == "work_mode" and applied_city == "Remoto":
-            statuses.append(
-                _build_field_status(
-                    field_name,
-                    value_for_understood,
-                    "Remoto",
-                    FieldStatus.APLICADO,
-                    "normalized",
-                    "Modalidade remota aplicada como cidade na whitelist.",
+        # D-06: Remoto/home-office is outside regional coverage and must never be applied as city.
+        if field_name == "work_mode":
+            raw_terms_norm = {_strip_accents_lower(t) for t in raw_terms}
+            if raw_terms_norm & {"remoto", "home office", "trabalho remoto"}:
+                statuses.append(
+                    _build_field_status(
+                        field_name,
+                        value_for_understood,
+                        None,
+                        FieldStatus.IGNORADO,
+                        "remote_outside_coverage",
+                        "Modalidade remota fora da cobertura regional atual; não aplicada como filtro de cidade. "
+                        f"Cidades suportadas: {SUPPORTED_CITIES_PTBR}.",
+                    )
                 )
-            )
-            return
+                limitations.append("non_native_fields_limited")
+                return
 
         if influenced:
             statuses.append(
@@ -555,11 +576,15 @@ def map_intent(candidate: IntentLLMOutput, raw_text: str = "") -> IntentContract
 
     applied_params = AppliedParams(q=applied_q, city=applied_city, sort=applied_sort)
 
-    # sanity: applied_params city must be canonical whitelist or None
+    # sanity: applied_params city must be canonical 4-city whitelist or None
     if applied_params.city is not None:
-        # resolve_city returns canonical for canonical inputs too
         canon = resolve_city(applied_params.city)
-        if canon != applied_params.city and applied_params.city not in {"São Paulo", "Rio de Janeiro", "Belo Horizonte", "Remoto"}:
+        if canon != applied_params.city and applied_params.city not in {
+            "Americana",
+            "Nova Odessa",
+            "Santa Bárbara d'Oeste",
+            "Sumaré",
+        }:
             applied_params.city = None
 
     # q empty after strip => None (compat)
