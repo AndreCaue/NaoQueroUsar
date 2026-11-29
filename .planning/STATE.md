@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
-status: executing
-stopped_at: Phase 35 plan 01 complete; awaiting verification
-last_updated: "2026-11-29T20:30:00.000Z"
-last_activity: 2026-11-29 -- Completed 35-01 salary normalization
+status: ready
+stopped_at: Phase 35 complete
+last_updated: "2026-11-29T20:40:00.000Z"
+last_activity: 2026-11-29 -- Completed Phase 35 salary normalization (verified)
 progress:
   total_phases: 4
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 1
   completed_plans: 1
-  percent: 100
+  percent: 50
 ---
 
 # Project State
@@ -21,16 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-29)
 
 **Core value:** Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos — sem cadastro, sem login, sem fricção.
-**Current focus:** Phase 35 — salary-default-normalization
+**Current focus:** Phase 35 complete — next: Phase 34 (city-contract-cleanup-and-compatibility) or Phase 36 per dependency order
 
 ## Current Position
 
-Phase: 35 (salary-default-normalization) — PLAN COMPLETE, AWAITING VERIFICATION
+Phase: 35 (salary-default-normalization) — COMPLETE
 Plan: 1 of 1 complete
-Status: Awaiting phase verification
-Last activity: 2026-11-29 -- Completed 35-01 salary normalization
+Status: Phase 35 verified and complete
+Last activity: 2026-11-29 -- Completed Phase 35 salary normalization (verified)
 
-Progress: [██████████] 100%
+Progress: [█████░░░░░] 50%
 
 ## Performance Metrics
 
@@ -63,7 +63,7 @@ Progress: [██████████] 100%
 | 32 | 2/2 | Complete |
 | 33 | 1/1 | Complete |
 | 34 | 0/TBD | Not started |
-| 35 | 1/1 | Plan complete (unverified) |
+| 35 | 1/1 | Complete |
 | 36 | 0/TBD | Not started |
 | 37 | 0/TBD | Not started |
 
@@ -146,7 +146,7 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 
 ## Session Continuity
 
-Last session: 2026-11-29T19:52:15.355Z
-Stopped at: Phase 35 UI-SPEC approved
-Resume file: .planning/phases/35-salary-default-normalization/35-UI-SPEC.md
-Next: `/gsd-discuss-phase 34` — clarify city cleanup evidence/FK audit expectations and confirm Phase 34 scope details before planning
+Last session: 2026-11-29T20:40:00.000Z
+Stopped at: Phase 35 complete (verified)
+Resume file: .planning/phases/35-salary-default-normalization/35-VERIFICATION.md
+Next: `/gsd-discuss-phase 34` — Phase 35 is complete, but roadmap dependency order places Phase 34 before Phase 36; confirm whether to execute Phase 34 next
