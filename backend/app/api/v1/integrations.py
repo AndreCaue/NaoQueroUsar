@@ -84,7 +84,7 @@ async def start_meta_oauth(
         raise HTTPException(status_code=503, detail=MISSING_META_CONFIG_DETAIL) from exc
 
 
-@router.get("/meta/oauth/callback")
+# @router.get("/meta/oauth/callback")
 # async def meta_oauth_callback(
 #     request: Request,
 #     session: DbSession,
