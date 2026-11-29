@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
 status: executing
-stopped_at: Phase 35 context gathered
-last_updated: "2026-11-29T19:11:05.907Z"
+stopped_at: Phase 35 UI-SPEC approved
+last_updated: "2026-11-29T19:52:15.394Z"
 last_activity: 2026-11-29 -- Phase 34 execution started
 progress:
   total_phases: 4
@@ -145,7 +145,7 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 
 ## Session Continuity
 
-Last session: 2026-11-29T19:11:05.883Z
-Stopped at: Phase 35 context gathered
-Resume file: .planning/phases/35-salary-default-normalization/35-CONTEXT.md
+Last session: 2026-11-29T19:52:15.355Z
+Stopped at: Phase 35 UI-SPEC approved
+Resume file: .planning/phases/35-salary-default-normalization/35-UI-SPEC.md
 Next: `/gsd-discuss-phase 34` — clarify city cleanup evidence/FK audit expectations and confirm Phase 34 scope details before planning
