@@ -48,7 +48,7 @@
 
 **Milestone Goal:** Polir o fluxo administrativo e padronizar regras operacionais de cidades, salário e rascunhos sociais na extração/revisão.
 
-- [ ] **Phase 34: City Contract, Cleanup, and Compatibility** - Enforce the 4-city whitelist across stack and safely remove out-of-whitelist jobs
+- [x] **Phase 34: City Contract, Cleanup, and Compatibility** - Enforce the 4-city whitelist across stack and safely remove out-of-whitelist jobs (completed 2026-11-29)
 - [ ] **Phase 35: Salary Default Normalization** - Normalize missing salary to "A combinar" on new extraction and touched admin flows
 - [ ] **Phase 36: Social Draft Auto-Prefill and Readiness UX** - Auto-fill FB/IG drafts best-effort with readiness-aware, non-destructive behavior
 - [ ] **Phase 37: Admin Navigation Polish and Regression Sweep** - Add predictable back-to-admin navigation and confirm v1.6 regressions
@@ -136,7 +136,7 @@
 | 31. Independent Publish Pipeline | v1.5 | 2/2 | Complete | 2026-11-25 |
 | 32. Hardening, Regression & Operations | v1.5 | 2/2 | Complete | 2026-11-26 |
 | 33. v1.5 Verification & Traceability Reconciliation | v1.5 | 1/1 | Complete | 2026-11-27 |
-| 34. City Contract, Cleanup, and Compatibility | v1.6 | 3/4 | In Progress|  |
+| 34. City Contract, Cleanup, and Compatibility | v1.6 | 4/4 | Complete   | 2026-11-29 |
 | 35. Salary Default Normalization | v1.6 | 0/TBD | Not started | - |
 | 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 0/TBD | Not started | - |
 | 37. Admin Navigation Polish and Regression Sweep | v1.6 | 0/TBD | Not started | - |
