@@ -80,7 +80,11 @@
   2. When an admin edits, saves, or reviews a job and provides salary as missing, blank, or whitespace-only, the persisted value becomes "A combinar".
   3. Explicit non-empty salary values provided by extraction or admin are preserved exactly after save/review.
   4. Existing jobs not touched by extraction, edit, save, or review keep their current salary values with no backfill migration.
-**Plans**: TBD
+**Plans:** 1 plan
+
+Plans:
+- [ ] 35-01-PLAN.md — Normalize salary on admin and extraction write boundaries (SALR-01, SALR-02)
+
 **Research flags / Open questions**:
 - Define `exclude_unset` / partial-update semantics explicitly: omitted salary field must not mutate; blank/null/whitespace provided must normalize to `"A combinar"`.
 - Keep normalization at write boundaries only (new extraction, edit/save/review); no DB backfill of untouched jobs.
@@ -137,6 +141,6 @@
 | 32. Hardening, Regression & Operations | v1.5 | 2/2 | Complete | 2026-11-26 |
 | 33. v1.5 Verification & Traceability Reconciliation | v1.5 | 1/1 | Complete | 2026-11-27 |
 | 34. City Contract, Cleanup, and Compatibility | v1.6 | 4/4 | Complete   | 2026-11-29 |
-| 35. Salary Default Normalization | v1.6 | 0/TBD | Not started | - |
+| 35. Salary Default Normalization | v1.6 | 0/1 | Planned | - |
 | 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 0/TBD | Not started | - |
 | 37. Admin Navigation Polish and Regression Sweep | v1.6 | 0/TBD | Not started | - |
