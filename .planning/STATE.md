@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
 status: Roadmap ready
-stopped_at: Roadmap created
-last_updated: "2026-11-29T00:00:00.000Z"
+stopped_at: Phase 34 context gathered
+last_updated: "2026-11-29T05:37:07.955Z"
 last_activity: 2026-11-29 — v1.6 roadmap created
 progress:
   total_phases: 4
@@ -145,7 +145,7 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 
 ## Session Continuity
 
-Last session: 2026-11-29T00:00:00.000Z
-Stopped at: v1.6 roadmap created
-Resume file: None
+Last session: 2026-11-29T05:37:07.901Z
+Stopped at: Phase 34 context gathered
+Resume file: .planning/phases/34-city-contract-cleanup-and-compatibility/34-CONTEXT.md
 Next: `/gsd-discuss-phase 34` — clarify city cleanup evidence/FK audit expectations and confirm Phase 34 scope details before planning
