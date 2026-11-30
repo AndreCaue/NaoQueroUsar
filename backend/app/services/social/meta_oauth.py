@@ -1,5 +1,6 @@
 ﻿from __future__ import annotations
 
+import hmac
 import json
 import logging
 import uuid
@@ -445,6 +446,22 @@ def _connection_snapshot(account: SocialAccount | None) -> _ConnectionSnapshot |
     )
 
 
+def _matches_connection_credentials(
+    account: SocialAccount, page_id: str, token_plain: str, settings: Any,
+) -> bool:
+    from app.services.social.crypto import SocialTokenDecryptError, decrypt_token
+
+    if account.page_id != page_id:
+        return False
+    try:
+        current_token = decrypt_token(
+            account.page_access_token, getattr(settings, "SOCIAL_TOKEN_ENCRYPTION_KEY", ""),
+        )
+    except SocialTokenDecryptError:
+        return False
+    return hmac.compare_digest(current_token.encode(), token_plain.encode())
+
+
 async def _probe_instagram(page_id: str, token: str, settings: Any) -> Any:
     try:
         return await resolve_instagram_readiness(
@@ -723,24 +740,29 @@ async def process_callback(
 
     if len(pages) == 1:
         page = pages[0]
-        classification, valid = await _classify_current_token(str(page["page_access_token"]), settings)
+        page_id = str(page["page_id"])
+        token_plain = str(page["page_access_token"])
+        classification, valid = await _classify_current_token(token_plain, settings)
         if not valid:
             if classification == "definitive":
                 await lock_meta_readiness(session)
                 current = await get_facebook_account(session, refresh=True)
                 if _connection_snapshot(current) != observed:
                     return {"result": "error", "reason": "transient"}
-                if current is not None:
-                    _set_needs_reconnect(current, datetime.now(timezone.utc), "needs_reconnect")
-                    await session.flush()
+                if current is None or not _matches_connection_credentials(
+                    current, page_id, token_plain, settings,
+                ):
+                    return {"result": "error", "reason": "graph_error"}
+                _set_needs_reconnect(current, datetime.now(timezone.utc), "needs_reconnect")
+                await session.flush()
                 return {"result": "error", "reason": "needs_reconnect"}
             return {"result": "error", "reason": "transient"}
         account = await replace_active_connection(
             session,
             provider="facebook",
-            page_id=str(page["page_id"]),
+            page_id=page_id,
             page_name=page.get("page_name") if isinstance(page.get("page_name"), str) else None,
-            page_access_token_plain=str(page["page_access_token"]),
+            page_access_token_plain=token_plain,
             settings=settings,
             connected_now=True,
             observed=observed,

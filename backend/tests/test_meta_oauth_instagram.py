@@ -17,6 +17,7 @@ from app.models.social_account import SocialAccount, SocialAccountStatus
 from app.models.social_post import SocialPost
 from app.schemas.social_integrations import MetaInstagramReadiness
 from app.services.social import meta_oauth
+from app.services.social.crypto import encrypt_token
 from app.services.social.instagram_readiness import resolve_instagram_readiness
 from app.services.social.readiness import has_publish_consent, stored_provider_readiness
 
@@ -350,6 +351,66 @@ async def test_verify_rotates_only_affected_revisions(monkeypatch):
         restored = stored_provider_readiness(account, provider)
         assert restored.ready
         assert restored.readiness_revision != lost.readiness_revision
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("candidate_page", "candidate_token", "expected_reason"),
+    [
+        ("page-b", "token-b", "graph_error"),
+        ("page-b", "token-a", "graph_error"),
+        ("page-a", "token-b", "graph_error"),
+        ("page-a", "token-a", "needs_reconnect"),
+    ],
+)
+async def test_callback_definitive_failure_only_revokes_matching_connection(
+    monkeypatch, candidate_page, candidate_token, expected_reason,
+):
+    settings = _settings()
+    account = _connected_account(
+        page_id="page-a",
+        page_access_token=encrypt_token("token-a", settings.SOCIAL_TOKEN_ENCRYPTION_KEY),
+        ig_user_id="ig-a",
+        ig_readiness_state="ready",
+    )
+    session = _FakeSession(account)
+    original = {
+        provider: stored_provider_readiness(account, provider)
+        for provider in ("facebook", "instagram")
+    }
+
+    async def exchange(code, _settings):
+        return code
+
+    async def pages(_token, _settings):
+        return [{"page_id": candidate_page, "page_access_token": candidate_token}]
+
+    async def invalid(token, _settings):
+        assert token == candidate_token
+        return "definitive", False
+
+    monkeypatch.setattr(meta_oauth, "exchange_code_for_short_lived_user_token", exchange)
+    monkeypatch.setattr(meta_oauth, "exchange_for_long_lived_user_token", exchange)
+    monkeypatch.setattr(meta_oauth, "list_user_pages", pages)
+    monkeypatch.setattr(meta_oauth, "_classify_current_token", invalid)
+
+    result = await meta_oauth.process_callback(
+        session,
+        code="authorization-code",
+        state=meta_oauth.build_meta_oauth_state(settings.JWT_SECRET),
+        error=None,
+        settings=settings,
+    )
+
+    assert result == {"result": "error", "reason": expected_reason}
+    assert session.account is account
+    for provider, before in original.items():
+        after = stored_provider_readiness(account, provider)
+        if expected_reason == "needs_reconnect":
+            assert after.reason == "needs_reconnect"
+            assert after.readiness_revision != before.readiness_revision
+        else:
+            assert after == before
 
 
 @pytest.mark.asyncio
