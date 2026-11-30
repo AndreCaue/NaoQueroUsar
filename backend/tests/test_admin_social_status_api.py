@@ -27,6 +27,80 @@ async def test_scaffold_phase17():
 async def test_social_status_endpoints_require_admin(client, seed_published_job):
     resp = await client.get("/api/v1/admin/social-posts")
     assert resp.status_code == 401
+    assert (await client.get(
+        f"/api/v1/admin/jobs/{seed_published_job.id}/social-readiness"
+    )).status_code == 401
+    assert (await client.put(
+        f"/api/v1/admin/jobs/{seed_published_job.id}/social-post/facebook/consent",
+        json={"enabled": False},
+    )).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_status_and_consent_use_current_provider_revisions(
+    client, db_session, admin_password, seed_published_job, seed_connected_facebook_account,
+):
+    account = seed_connected_facebook_account
+    url = f"/api/v1/admin/jobs/{seed_published_job.id}"
+    headers = {"Authorization": f"Bearer {await _login(client, admin_password)}"}
+    read = await client.get(f"{url}/social-readiness", headers=headers)
+    assert read.status_code == 200
+    fb_revision = read.json()["facebook"]["readiness_revision"]
+    assert read.json()["facebook"]["publish_enabled"] is False
+    assert read.json()["instagram"]["ready"] is False
+    assert (await client.put(
+        f"{url}/social-post/facebook/consent", headers=headers, json={"enabled": False},
+    )).status_code == 404
+    assert (await client.put(
+        f"{url}/social-post/unsupported/consent", headers=headers, json={"enabled": False},
+    )).status_code == 422
+
+    fb = SocialPost(job_id=seed_published_job.id, provider="facebook", text="Texto FB")
+    ig = SocialPost(
+        job_id=seed_published_job.id, provider="instagram", text="Texto IG",
+        publish_enabled=True, consented_readiness_revision=uuid.uuid4(),
+    )
+    db_session.add_all([fb, ig])
+    await db_session.flush()
+    response = await client.put(
+        f"{url}/social-post/facebook/consent", headers=headers,
+        json={"enabled": True, "readiness_revision": fb_revision},
+    )
+    assert response.status_code == 200
+    assert response.json()["publish_enabled"] is True
+    account.fb_readiness_revision = uuid.uuid4()
+    await db_session.flush()
+    assert (await client.put(
+        f"{url}/social-post/facebook/consent", headers=headers,
+        json={"enabled": True, "readiness_revision": fb_revision},
+    )).status_code == 409
+    assert (await client.put(
+        f"{url}/social-post/instagram/consent", headers=headers,
+        json={"enabled": True, "readiness_revision": str(account.ig_readiness_revision)},
+    )).status_code == 409
+    save = await client.put(
+        f"{url}/instagram/social-post", headers=headers,
+        json={"text": "Legenda revisada", "publish_enabled": False},
+    )
+    assert save.status_code == 200
+    assert save.json()["publish_enabled"] is False
+    assert ig.publish_enabled is True
+    assert ig.consented_readiness_revision != account.ig_readiness_revision
+    items = (await client.get("/api/v1/admin/social-posts", headers=headers)).json()["items"]
+    indexed = {item["provider"]: item for item in items}
+    for provider, detail_path, ready, reason in (
+        ("facebook", "social-status", True, "ready"),
+        ("instagram", "instagram/social-status", False, "unknown"),
+    ):
+        detail = (await client.get(f"{url}/{detail_path}", headers=headers)).json()
+        for item in (indexed[provider], detail):
+            assert item["provider"] == provider
+            assert item["job_status"] == "published"
+            assert item["status"] == "draft"
+            assert item["ready"] is ready
+            assert item["reason"] == reason
+            assert item["publish_enabled"] is False
+            assert item["readiness_revision"] is not None
     resp = await client.get(f"/api/v1/admin/jobs/{seed_published_job.id}/social-status")
     assert resp.status_code == 401
 

@@ -171,7 +171,7 @@ async def test_save_schedule_persists_brt_as_utc_and_publish_now_accepted(client
 
 
 @pytest.mark.asyncio
-async def test_mutation_rejected_when_draft_scheduled_frozen(client, db_session, admin_password, monkeypatch):
+async def test_mutation_rejected_when_draft_scheduled_frozen(client, db_session, admin_password, monkeypatch, seed_connected_facebook_account):
     token = await _login(client, admin_password)
     job = await _seed_job(db_session)
     monkeypatch.setenv("SITE_PUBLIC_URL", "https://site.exemplo/")
@@ -188,6 +188,16 @@ async def test_mutation_rejected_when_draft_scheduled_frozen(client, db_session,
         json={"publish_mode": "publish_now"},
     )
     assert resp.status_code == 200
+
+    consent = await client.put(
+        f"/api/v1/admin/jobs/{job.id}/social-post/facebook/consent",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "enabled": True,
+            "readiness_revision": str(seed_connected_facebook_account.fb_readiness_revision),
+        },
+    )
+    assert consent.status_code == 200, consent.text
 
     resp = await client.patch(
         f"/api/v1/admin/jobs/{job.id}/approve",
@@ -261,7 +271,7 @@ async def test_approve_without_draft_skips_social_and_keeps_job_published(client
 
 
 @pytest.mark.asyncio
-async def test_approve_with_draft_registers_scheduled(client, db_session, admin_password, monkeypatch):
+async def test_approve_with_draft_registers_scheduled(client, db_session, admin_password, monkeypatch, seed_connected_facebook_account):
     token = await _login(client, admin_password)
     job = await _seed_job(db_session)
     monkeypatch.setenv("SITE_PUBLIC_URL", "https://site.exemplo/")
@@ -277,6 +287,16 @@ async def test_approve_with_draft_registers_scheduled(client, db_session, admin_
         json={"publish_mode": "publish_now"},
     )
     assert resp.status_code == 200
+
+    consent = await client.put(
+        f"/api/v1/admin/jobs/{job.id}/social-post/facebook/consent",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "enabled": True,
+            "readiness_revision": str(seed_connected_facebook_account.fb_readiness_revision),
+        },
+    )
+    assert consent.status_code == 200, consent.text
 
     resp = await client.patch(
         f"/api/v1/admin/jobs/{job.id}/approve",
@@ -295,7 +315,7 @@ async def test_approve_with_draft_registers_scheduled(client, db_session, admin_
 
 @pytest.mark.asyncio
 async def test_approve_social_registration_failure_returns_warning_but_keeps_job_published(
-    client, db_session, admin_password, monkeypatch
+    client, db_session, admin_password, monkeypatch, seed_connected_facebook_account
 ):
     token = await _login(client, admin_password)
     job = await _seed_job(db_session)
@@ -325,6 +345,16 @@ async def test_approve_social_registration_failure_returns_warning_but_keeps_job
         json={"publish_mode": "publish_now"},
     )
     assert resp.status_code == 200
+
+    consent = await client.put(
+        f"/api/v1/admin/jobs/{job_id}/social-post/facebook/consent",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "enabled": True,
+            "readiness_revision": str(seed_connected_facebook_account.fb_readiness_revision),
+        },
+    )
+    assert consent.status_code == 200, consent.text
 
     resp = await client.patch(
         f"/api/v1/admin/jobs/{job_id}/approve",

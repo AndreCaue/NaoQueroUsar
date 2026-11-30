@@ -122,7 +122,7 @@ async def test_instagram_social_post_get_generate_save_isolated_from_facebook(
     assert resp.status_code == 200, resp.text
     saved = resp.json()
     assert saved["provider"] == "instagram"
-    assert saved["publish_enabled"] is True
+    assert saved["publish_enabled"] is False
     assert saved["text"] == caption.strip()
     assert "http://" not in saved["text"]
     assert "https://" not in saved["text"]
@@ -172,7 +172,7 @@ async def test_instagram_caption_over_2200_rejected(client, db_session, admin_pa
 
 
 @pytest.mark.asyncio
-async def test_instagram_enabled_requires_valid_image_on_save(
+async def test_instagram_save_ignores_legacy_publish_enabled_and_invalid_image(
     client, db_session, admin_password, monkeypatch
 ):
     token = await _login(client, admin_password)
@@ -194,8 +194,8 @@ async def test_instagram_enabled_requires_valid_image_on_save(
             "publish_enabled": True,
         },
     )
-    assert resp.status_code == 422
-    assert "Imagem inválida para Instagram" in resp.json()["detail"]
+    assert resp.status_code == 200
+    assert resp.json()["publish_enabled"] is False
 
     async def fake_generate_fb(job_arg, settings=None, client=None):
         return SimpleNamespace(text="FB segue ok", origin="llm", warning=None)
@@ -212,7 +212,7 @@ async def test_instagram_enabled_requires_valid_image_on_save(
 
 @pytest.mark.asyncio
 async def test_approve_blocked_by_invalid_instagram_then_allowed_when_disabled(
-    client, db_session, admin_password, monkeypatch
+    client, db_session, admin_password, monkeypatch, seed_connected_facebook_account
 ):
     token = await _login(client, admin_password)
     job = await _seed_job(db_session)
@@ -246,11 +246,17 @@ async def test_approve_blocked_by_invalid_instagram_then_allowed_when_disabled(
     )
     assert ig_resp.status_code == 200, ig_resp.text
 
-    # Force enabled state directly in DB to simulate stale/enabled invalid state
-    ig_post = await _get_social_post(db_session, job.id, "instagram")
-    assert ig_post is not None
-    ig_post.publish_enabled = True
+    account = seed_connected_facebook_account
+    account.ig_user_id = "ig-123"
+    account.ig_readiness_state = "ready"
     await db_session.flush()
+    consent_url = f"/api/v1/admin/jobs/{job.id}/social-post/instagram/consent"
+    enable_resp = await client.put(
+        consent_url,
+        headers={"Authorization": f"Bearer {token}"},
+        json={"enabled": True, "readiness_revision": str(account.ig_readiness_revision)},
+    )
+    assert enable_resp.status_code == 200, enable_resp.text
 
     approve_resp = await client.patch(
         f"/api/v1/admin/jobs/{job.id}/approve",
@@ -262,13 +268,9 @@ async def test_approve_blocked_by_invalid_instagram_then_allowed_when_disabled(
     assert "desative a publicação no Instagram" in detail
 
     disable_resp = await client.put(
-        f"/api/v1/admin/jobs/{job.id}/instagram/social-post",
+        consent_url,
         headers={"Authorization": f"Bearer {token}"},
-        json={
-            "text": "Legenda IG",
-            "publish_mode": "publish_now",
-            "publish_enabled": False,
-        },
+        json={"enabled": False},
     )
     assert disable_resp.status_code == 200
 

@@ -14,7 +14,7 @@ from app.crud.jobs import (
     list_by_status,
     update_job,
 )
-from app.crud.social_accounts import get_facebook_account
+from app.crud.social_accounts import get_facebook_account, lock_meta_readiness
 from app.crud.social_posts import (
     get_by_job_provider,
     get_job_social_status_item,
@@ -30,6 +30,10 @@ from app.schemas.job import JobAdmin, JobAdminListResponse, JobApproveResponse, 
 from app.schemas.social_media import InstagramMediaPrepareResponse
 from app.schemas.social_posts import (
     SocialApproveOutcome,
+    SocialConsentRequest,
+    SocialProvider,
+    SocialProviderReadiness,
+    SocialReadinessResponse,
     SocialPostDraftRequest,
     SocialPostDraftResponse,
     SocialPostLogItem,
@@ -53,6 +57,7 @@ from app.services.social.post_generation import (
     sanitize_and_enforce_policy,
 )
 from app.services.social.publish_pipeline import process_social_post_safe, run_social_publish_cycle
+from app.services.social.readiness import has_publish_consent, stored_provider_readiness
 
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -653,26 +658,95 @@ def _draft_publish_mode(post) -> Literal["publish_now", "schedule"]:
     return "schedule" if getattr(post, "scheduled_at", None) is not None else "publish_now"
 
 
-def _draft_response(
+async def _draft_response(
+    session: AsyncSession,
     post,
     *,
     origin: Literal["llm", "template_fallback"] = "template_fallback",
     warning: str | None = None,
 ) -> SocialPostDraftResponse:
     frozen = post.status != SocialPostStatus.draft
+    account = await get_facebook_account(session, refresh=True)
+    readiness = stored_provider_readiness(account, post.provider or "facebook")
     return SocialPostDraftResponse(
         job_id=post.job_id,
         provider=post.provider or "facebook",
         status=post.status.value,
         text=post.text,
         publish_mode=_draft_publish_mode(post),
-        publish_enabled=bool(getattr(post, "publish_enabled", True)),
+        publish_enabled=has_publish_consent(post, readiness),
         scheduled_at=post.scheduled_at,
         origin=origin,
         saved=True,
         frozen=frozen,
         warning=warning,
     )
+
+
+def _provider_metadata(account, provider: SocialProvider, post) -> SocialProviderReadiness:
+    readiness = stored_provider_readiness(account, provider)
+    return SocialProviderReadiness(
+        ready=readiness.ready,
+        reason=readiness.reason,
+        readiness_revision=readiness.readiness_revision,
+        publish_enabled=post is not None and has_publish_consent(post, readiness),
+    )
+
+
+@router.get("/jobs/{job_id}/social-readiness", response_model=SocialReadinessResponse)
+async def get_job_social_readiness(
+    job_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    claims: dict = Depends(require_admin),
+) -> SocialReadinessResponse:
+    if await get_job(session, job_id) is None:
+        raise HTTPException(status_code=404, detail="Vaga não encontrada")
+    account = await get_facebook_account(session, refresh=True)
+    return SocialReadinessResponse(
+        facebook=_provider_metadata(
+            account, "facebook", await get_by_job_provider(session, job_id, "facebook")
+        ),
+        instagram=_provider_metadata(
+            account, "instagram", await get_by_job_provider(session, job_id, "instagram")
+        ),
+    )
+
+
+@router.put(
+    "/jobs/{job_id}/social-post/{provider}/consent",
+    response_model=SocialProviderReadiness,
+)
+async def set_job_social_consent(
+    job_id: uuid.UUID,
+    provider: SocialProvider,
+    payload: SocialConsentRequest,
+    session: AsyncSession = Depends(get_session),
+    claims: dict = Depends(require_admin),
+) -> SocialProviderReadiness:
+    await lock_meta_readiness(session)
+    account = await get_facebook_account(session, refresh=True)
+    if await get_job(session, job_id) is None:
+        raise HTTPException(status_code=404, detail="Vaga não encontrada")
+    post = await get_by_job_provider(session, job_id, provider, for_update=True)
+    if post is None:
+        raise HTTPException(status_code=404, detail="Rascunho social não encontrado")
+    if post.status != SocialPostStatus.draft:
+        raise HTTPException(status_code=409, detail="Texto aprovado e bloqueado para envio.")
+    readiness = stored_provider_readiness(account, provider)
+    if payload.enabled and (
+        not readiness.ready
+        or payload.readiness_revision is None
+        or payload.readiness_revision != readiness.readiness_revision
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="A integração mudou ou está indisponível. Atualize a prontidão e revise novamente.",
+        )
+    post.publish_enabled = payload.enabled
+    post.consented_readiness_revision = readiness.readiness_revision if payload.enabled else None
+    response = _provider_metadata(account, provider, post)
+    await session.commit()
+    return response
 
 
 def _resolve_draft_schedule(
@@ -706,25 +780,6 @@ IG_IMAGE_INVALID_DETAIL = (
 )
 
 
-async def _validate_instagram_publish_ready(
-    session: AsyncSession,
-    job_id: uuid.UUID,
-    settings: Settings,
-    *,
-    caption: str,
-    publish_enabled: bool,
-) -> None:
-    if len(caption) > IG_CAPTION_MAX_CHARS:
-        raise HTTPException(status_code=422, detail=IG_CAPTION_TOO_LONG_DETAIL)
-    if publish_enabled:
-        result = await prepare_instagram_media(session, job_id, settings)
-        if not result.validation.valid:
-            raise HTTPException(
-                status_code=422,
-                detail=result.validation.message or IG_IMAGE_INVALID_DETAIL,
-            )
-
-
 @router.get("/jobs/{job_id}/social-post", response_model=SocialPostDraftResponse)
 async def get_job_social_post(
     job_id: uuid.UUID,
@@ -738,7 +793,7 @@ async def get_job_social_post(
     post = await get_by_job_provider(session, job_id, provider="facebook")
     if post is None:
         raise HTTPException(status_code=404, detail="Rascunho social não encontrado")
-    return _draft_response(post)
+    return await _draft_response(session, post)
 
 
 @router.post(
@@ -788,7 +843,7 @@ async def generate_job_social_post(
 
     await session.commit()
     await session.refresh(post)
-    return _draft_response(post, origin=generated.origin, warning=generated.warning)
+    return await _draft_response(session, post, origin=generated.origin, warning=generated.warning)
 
 
 @router.put("/jobs/{job_id}/social-post", response_model=SocialPostDraftResponse)
@@ -840,7 +895,7 @@ async def save_job_social_post(
 
     await session.commit()
     await session.refresh(post)
-    return _draft_response(post)
+    return await _draft_response(session, post)
 
 
 @router.get(
@@ -860,7 +915,7 @@ async def get_job_instagram_social_post(
     post = await get_by_job_provider(session, job_id, provider="instagram")
     if post is None:
         raise HTTPException(status_code=404, detail="Rascunho social não encontrado")
-    return _draft_response(post)
+    return await _draft_response(session, post)
 
 
 @router.post(
@@ -888,21 +943,9 @@ async def generate_job_instagram_social_post(
     scheduled_at = _resolve_draft_schedule(
         req.publish_mode, req.scheduled_date, req.scheduled_time
     )
-    if req.publish_enabled is not None:
-        effective_publish_enabled = bool(req.publish_enabled)
-    elif existing is not None:
-        effective_publish_enabled = bool(getattr(existing, "publish_enabled", True))
-    else:
-        effective_publish_enabled = False
-
     generated = await generate_instagram_draft_for_job(job, settings=settings)
-    await _validate_instagram_publish_ready(
-        session,
-        job_id,
-        settings,
-        caption=generated.text,
-        publish_enabled=effective_publish_enabled,
-    )
+    if len(generated.text) > IG_CAPTION_MAX_CHARS:
+        raise HTTPException(status_code=422, detail=IG_CAPTION_TOO_LONG_DETAIL)
 
     try:
         post = await upsert_draft(
@@ -911,7 +954,6 @@ async def generate_job_instagram_social_post(
             text=generated.text,
             scheduled_at=scheduled_at,
             provider="instagram",
-            publish_enabled=effective_publish_enabled,
         )
     except ValueError as exc:
         if str(exc) == "frozen":
@@ -922,7 +964,7 @@ async def generate_job_instagram_social_post(
 
     await session.commit()
     await session.refresh(post)
-    return _draft_response(post, origin=generated.origin, warning=generated.warning)
+    return await _draft_response(session, post, origin=generated.origin, warning=generated.warning)
 
 
 @router.put(
@@ -955,21 +997,6 @@ async def save_job_instagram_social_post(
     scheduled_at = _resolve_draft_schedule(
         payload.publish_mode, payload.scheduled_date, payload.scheduled_time
     )
-    if payload.publish_enabled is not None:
-        effective_publish_enabled = bool(payload.publish_enabled)
-    elif existing is not None:
-        effective_publish_enabled = bool(getattr(existing, "publish_enabled", True))
-    else:
-        effective_publish_enabled = False
-
-    await _validate_instagram_publish_ready(
-        session,
-        job_id,
-        settings,
-        caption=text,
-        publish_enabled=effective_publish_enabled,
-    )
-
     try:
         post = await upsert_draft(
             session,
@@ -977,7 +1004,6 @@ async def save_job_instagram_social_post(
             text=text,
             scheduled_at=scheduled_at,
             provider="instagram",
-            publish_enabled=effective_publish_enabled,
         )
     except ValueError as exc:
         if str(exc) == "frozen":
@@ -988,7 +1014,7 @@ async def save_job_instagram_social_post(
 
     await session.commit()
     await session.refresh(post)
-    return _draft_response(post)
+    return await _draft_response(session, post)
 
 
 @router.get(

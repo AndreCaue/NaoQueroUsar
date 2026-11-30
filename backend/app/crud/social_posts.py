@@ -12,22 +12,30 @@ from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.crud.social_accounts import get_facebook_account
 from app.models.job import Job
 from app.models.social_account import SocialAccountStatus
 from app.models.social_post import SocialPost, SocialPostStatus
 from app.models.social_post_log import SocialPostLog
 from app.schemas.social_posts import SocialPostLogItem, SocialPostStatusItem
+from app.services.social.readiness import (
+    ProviderReadiness, has_publish_consent, stored_provider_readiness,
+)
 
 
 async def get_by_job_provider(
     session: AsyncSession,
     job_id: uuid.UUID,
     provider: str = "facebook",
+    *,
+    for_update: bool = False,
 ) -> SocialPost | None:
     stmt = select(SocialPost).where(
         SocialPost.job_id == job_id,
         SocialPost.provider == provider,
     )
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     return await session.scalar(stmt)
 
 
@@ -53,10 +61,9 @@ async def upsert_draft(
     text: str,
     scheduled_at,
     provider: str = "facebook",
-    publish_enabled: bool | None = None,
 ) -> SocialPost:
     """Cria ou atualiza rascunho por (job_id, provider)."""
-    post = await get_by_job_provider(session, job_id, provider=provider)
+    post = await get_by_job_provider(session, job_id, provider=provider, for_update=True)
     if post is None:
         stmt = insert(SocialPost).values(
             job_id=job_id,
@@ -64,7 +71,7 @@ async def upsert_draft(
             text=text,
             status=SocialPostStatus.draft,
             scheduled_at=scheduled_at,
-            publish_enabled=True if publish_enabled is None else bool(publish_enabled),
+            publish_enabled=False,
         )
         post = await session.scalar(
             stmt.on_conflict_do_nothing(
@@ -73,7 +80,7 @@ async def upsert_draft(
         )
         if post is not None:
             return post
-        post = await get_by_job_provider(session, job_id, provider=provider)
+        post = await get_by_job_provider(session, job_id, provider=provider, for_update=True)
         if post is None:
             raise RuntimeError("Social draft disappeared after insert conflict")
 
@@ -82,8 +89,6 @@ async def upsert_draft(
 
     post.text = text
     post.scheduled_at = scheduled_at
-    if publish_enabled is not None:
-        post.publish_enabled = bool(publish_enabled)
     await session.flush()
     return post
 
@@ -317,8 +322,18 @@ def build_social_status_item(
     account_status: SocialAccountStatus | None,
     now: datetime | None = None,
     provider: str = "facebook",
+    job_status: str | None = None,
+    readiness: ProviderReadiness | None = None,
 ) -> SocialPostStatusItem:
     now = now or datetime.now(timezone.utc)
+    readiness = readiness or ProviderReadiness(False, "not_connected")
+    metadata = dict(
+        job_status=job_status,
+        ready=readiness.ready,
+        reason=readiness.reason,
+        readiness_revision=readiness.readiness_revision,
+        publish_enabled=post is not None and has_publish_consent(post, readiness),
+    )
     if post is None:
         return SocialPostStatusItem(
             job_id=job_id,
@@ -341,6 +356,7 @@ def build_social_status_item(
             reconciliation_required=False,
             reconciliation_state=None,
             ig_last_reconciled_at=None,
+            **metadata,
         )
 
     status_value = post.status.value if isinstance(post.status, SocialPostStatus) else str(post.status)
@@ -372,6 +388,7 @@ def build_social_status_item(
         reconciliation_required=bool(getattr(post, "ig_reconciliation_required", False)),
         reconciliation_state=getattr(post, "ig_reconciliation_state", None),
         ig_last_reconciled_at=getattr(post, "ig_last_reconciled_at", None),
+        **metadata,
     )
 
 
@@ -391,6 +408,7 @@ async def get_job_social_status_item(
     if job is None:
         return None, False
     post = await get_by_job_provider(session, job_uuid, provider=provider)
+    account = await get_facebook_account(session, refresh=True)
     return (
         build_social_status_item(
             job_id=job.id,
@@ -399,6 +417,8 @@ async def get_job_social_status_item(
             account_status=account_status,
             now=now,
             provider=provider,
+            job_status=job.status.value,
+            readiness=stored_provider_readiness(account, provider),
         ),
         True,
     )
@@ -425,6 +445,7 @@ async def list_social_status_items(
     else:
         stmt = stmt.where(SocialPost.provider == provider)
     result = await session.execute(stmt)
+    account = await get_facebook_account(session, refresh=True)
     items: list[SocialPostStatusItem] = []
     for post, job in result.all():
         post_provider = (getattr(post, "provider", None) or "facebook").strip().lower()
@@ -437,6 +458,8 @@ async def list_social_status_items(
                 account_status=item_account_status,
                 now=now,
                 provider=post_provider,
+                job_status=job.status.value,
+                readiness=stored_provider_readiness(account, post_provider),
             )
         )
     return items

@@ -14,6 +14,26 @@ from pydantic import BaseModel, ConfigDict
 
 
 SocialPublishMode = Literal["publish_now", "schedule"]
+SocialProvider = Literal["facebook", "instagram"]
+
+
+class SocialProviderReadiness(BaseModel):
+    ready: bool = False
+    reason: str = "not_connected"
+    readiness_revision: uuid.UUID | None = None
+    publish_enabled: bool = False
+
+
+class SocialReadinessResponse(BaseModel):
+    facebook: SocialProviderReadiness
+    instagram: SocialProviderReadiness
+
+
+class SocialConsentRequest(BaseModel):
+    enabled: bool
+    readiness_revision: uuid.UUID | None = None
+
+
 SocialPostStatusLiteral = Literal[
     "draft", "scheduled", "publishing", "published", "failed", "cancelled"
 ]
@@ -58,13 +78,14 @@ class SocialApproveOutcome(BaseModel):
     message: str | None = None
 
 
-class SocialPostStatusItem(BaseModel):
+class SocialPostStatusItem(SocialProviderReadiness):
     """Status operacional seguro do post social por vaga (UI/admin)."""
 
     model_config = ConfigDict(from_attributes=True)
 
     job_id: uuid.UUID
     job_title: str | None = None
+    job_status: str | None = None
     provider: Literal["facebook", "instagram"] = "facebook"
     status: SocialPostUiStatusLiteral
     status_label: str
