@@ -5,16 +5,20 @@ Offline only: Graph calls are mocked; no real Meta network calls.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from uuid import uuid4
 
 import httpx
 import pytest
 
 from app.models.social_account import SocialAccount, SocialAccountStatus
+from app.models.social_post import SocialPost
 from app.schemas.social_integrations import MetaInstagramReadiness
 from app.services.social import meta_oauth
 from app.services.social.instagram_readiness import resolve_instagram_readiness
+from app.services.social.readiness import has_publish_consent, stored_provider_readiness
 
 
 class _ScalarResult:
@@ -72,12 +76,13 @@ def _settings() -> SimpleNamespace:
         META_GRAPH_VERSION="v21.0",
         META_OAUTH_REDIRECT_URI="https://api.example.com/api/v1/admin/integrations/meta/oauth/callback",
         SOCIAL_TOKEN_ENCRYPTION_KEY="MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
-        JWT_SECRET="jwt-secret",
+        JWT_SECRET="test-meta-oauth-secret-for-unit-tests",
     )
 
 
 def _connected_account(**overrides) -> SocialAccount:
     data = dict(
+        id=uuid4(),
         provider="facebook",
         page_id="12345",
         page_name="Page",
@@ -91,6 +96,8 @@ def _connected_account(**overrides) -> SocialAccount:
         ig_readiness_checked_at=None,
         ig_readiness_last_error_code=None,
         ig_readiness_last_error_message=None,
+        fb_readiness_revision=uuid4(),
+        ig_readiness_revision=uuid4(),
     )
     data.update(overrides)
     return SocialAccount(**data)
@@ -285,3 +292,107 @@ async def test_missing_ig_permissions_do_not_break_facebook_connection_d15(monke
     assert resp.instagram is not None
     assert resp.instagram.state == "missing_permissions"
     assert resp.instagram.ready is False
+
+
+@pytest.mark.asyncio
+async def test_verify_rotates_only_affected_revisions(monkeypatch):
+    account = _connected_account(ig_user_id="ig-old", ig_readiness_state="ready")
+    session = _FakeSession(account)
+    token_result = ("definitive", True)
+    instagram = SimpleNamespace(state="ready", ig_user_id="ig-old")
+
+    async def classify(*args):
+        return token_result
+
+    async def probe(**kwargs):
+        return instagram
+
+    monkeypatch.setattr("app.services.social.crypto.decrypt_token", lambda *_: "token")
+    monkeypatch.setattr(meta_oauth, "_classify_current_token", classify)
+    monkeypatch.setattr(meta_oauth, "resolve_instagram_readiness", probe)
+
+    facebook = stored_provider_readiness(account, "facebook")
+    initial_instagram = stored_provider_readiness(account, "instagram")
+    post = SocialPost(publish_enabled=True, consented_readiness_revision=initial_instagram.readiness_revision)
+    assert has_publish_consent(post, initial_instagram)
+
+    await meta_oauth.verify_current_connection(session, _settings())
+    assert stored_provider_readiness(account, "facebook") == facebook
+    assert stored_provider_readiness(account, "instagram") == initial_instagram
+
+    instagram = SimpleNamespace(state="unknown", error_code="transient")
+    await meta_oauth.verify_current_connection(session, _settings())
+    assert stored_provider_readiness(account, "instagram") == initial_instagram
+
+    instagram = SimpleNamespace(state="ready", ig_user_id="ig-new")
+    await meta_oauth.verify_current_connection(session, _settings())
+    changed_instagram = stored_provider_readiness(account, "instagram")
+    assert changed_instagram.ready
+    assert changed_instagram.readiness_revision != initial_instagram.readiness_revision
+    assert stored_provider_readiness(account, "facebook") == facebook
+    assert not has_publish_consent(post, changed_instagram)
+
+    token_result = ("transient", False)
+    await meta_oauth.verify_current_connection(session, _settings())
+    assert stored_provider_readiness(account, "instagram") == changed_instagram
+
+    token_result = ("definitive", False)
+    await meta_oauth.verify_current_connection(session, _settings())
+    lost_facebook = stored_provider_readiness(account, "facebook")
+    lost_instagram = stored_provider_readiness(account, "instagram")
+    for before, after in ((facebook, lost_facebook), (changed_instagram, lost_instagram)):
+        assert not after.ready
+        assert after.readiness_revision != before.readiness_revision
+
+    token_result = ("definitive", True)
+    await meta_oauth.verify_current_connection(session, _settings())
+    for provider, lost in (("facebook", lost_facebook), ("instagram", lost_instagram)):
+        restored = stored_provider_readiness(account, provider)
+        assert restored.ready
+        assert restored.readiness_revision != lost.readiness_revision
+
+
+@pytest.mark.asyncio
+async def test_callback_discards_obsolete_probe_when_connection_changes(monkeypatch):
+    session = _FakeSession(_connected_account())
+    settings = _settings()
+    probing_first = asyncio.Event()
+    resume_first = asyncio.Event()
+
+    async def token(value, _settings):
+        return value
+
+    async def pages(value, _settings):
+        return [{"page_id": value, "page_access_token": value}]
+
+    async def classify(*args):
+        return "definitive", True
+
+    async def probe(*, page_id, **kwargs):
+        if page_id == "older":
+            probing_first.set()
+            await resume_first.wait()
+        return SimpleNamespace(state="ready", ig_user_id=page_id)
+
+    monkeypatch.setattr(meta_oauth, "exchange_code_for_short_lived_user_token", token)
+    monkeypatch.setattr(meta_oauth, "exchange_for_long_lived_user_token", token)
+    monkeypatch.setattr(meta_oauth, "list_user_pages", pages)
+    monkeypatch.setattr(meta_oauth, "_classify_current_token", classify)
+    monkeypatch.setattr(meta_oauth, "resolve_instagram_readiness", probe)
+
+    async def callback(code):
+        return await meta_oauth.process_callback(
+            session, code=code, state=meta_oauth.build_meta_oauth_state(settings.JWT_SECRET),
+            error=None, settings=settings,
+        )
+
+    older = asyncio.create_task(callback("older"))
+    try:
+        await asyncio.wait_for(probing_first.wait(), timeout=2)
+        assert await callback("latest") == {"result": "connected"}
+    finally:
+        resume_first.set()
+    assert await older == {"result": "error", "reason": "transient"}
+    assert session.account.page_id == "latest"
+    assert session.account.ig_user_id == "latest"
+    assert len(session.added) == 1

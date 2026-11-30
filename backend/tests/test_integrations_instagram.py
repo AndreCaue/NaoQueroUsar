@@ -161,6 +161,30 @@ async def test_meta_status_includes_additive_instagram_readiness(client, admin_p
 
 
 @pytest.mark.asyncio
+async def test_callback_commits_definitive_connection_loss(client, db_session, monkeypatch):
+    actions = []
+
+    async def commit():
+        actions.append("commit")
+
+    async def rollback():
+        actions.append("rollback")
+
+    async def callback(*args, **kwargs):
+        return {"result": "error", "reason": "needs_reconnect"}
+
+    monkeypatch.setattr(db_session, "commit", commit)
+    monkeypatch.setattr(db_session, "rollback", rollback)
+    monkeypatch.setattr("app.api.v1.integrations.complete_oauth_callback", callback)
+
+    response = await client.get("/api/v1/admin/integrations/meta/oauth/callback")
+
+    assert response.status_code in (302, 303, 307)
+    assert "reason=needs_reconnect" in response.headers["location"]
+    assert actions == ["commit"]
+
+
+@pytest.mark.asyncio
 async def test_meta_verify_includes_additive_instagram_readiness(client, admin_password, monkeypatch):
     async def _fake_verify(_session, _settings):
         return MetaActionResponse(

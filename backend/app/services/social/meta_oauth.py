@@ -12,6 +12,7 @@ import jwt
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.crud.social_accounts import get_facebook_account, lock_meta_readiness
 from app.models.social_account import SocialAccount, SocialAccountStatus
 from app.models.social_oauth_pending import SocialOAuthPending
 from app.schemas.social_integrations import (
@@ -25,6 +26,7 @@ from app.schemas.social_integrations import (
 )
 from app.services.social.crypto import encrypt_token
 from app.services.social.instagram_readiness import resolve_instagram_readiness
+from app.services.social.readiness import readiness_destinations, rotate_changed_readiness_revisions
 
 logger = logging.getLogger(__name__)
 
@@ -429,8 +431,39 @@ async def get_current_meta_status(session: AsyncSession) -> MetaIntegrationStatu
     )
 
 
-async def _cleanup_facebook_connections(session: AsyncSession) -> None:
-    await session.execute(delete(SocialAccount).where(SocialAccount.provider == "facebook"))
+_ConnectionSnapshot = tuple[
+    uuid.UUID, str, str | None, SocialAccountStatus, uuid.UUID, uuid.UUID, str,
+]
+
+
+def _connection_snapshot(account: SocialAccount | None) -> _ConnectionSnapshot | None:
+    if account is None:
+        return None
+    return (
+        account.id, account.page_id, account.ig_user_id, account.status,
+        account.fb_readiness_revision, account.ig_readiness_revision, account.page_access_token,
+    )
+
+
+async def _probe_instagram(page_id: str, token: str, settings: Any) -> Any:
+    try:
+        return await resolve_instagram_readiness(
+            page_id=page_id, page_access_token_plain=token, settings=settings,
+        )
+    except Exception:
+        logger.warning("instagram_readiness_resolve_failed_safe", extra={"error_type": "unexpected"})
+        return None
+
+
+def _refresh_instagram(account: SocialAccount, result: Any, now: datetime) -> None:
+    if result is not None and getattr(result, "error_code", None) != "transient":
+        _apply_instagram_readiness(account, result, checked_at=now)
+        return
+    # A temporary probe failure does not revoke a previously established target.
+    account.ig_readiness_state = account.ig_readiness_state or "unknown"
+    account.ig_readiness_checked_at = now
+    account.ig_readiness_last_error_code = getattr(result, "error_code", "unexpected")
+    account.ig_readiness_last_error_message = "Não foi possível confirmar a prontidão do Instagram agora."
 
 
 async def replace_active_connection(
@@ -441,44 +474,62 @@ async def replace_active_connection(
     page_name: str | None,
     page_access_token_plain: str,
     settings: Any,
+    observed: _ConnectionSnapshot | None,
     connected_now: bool = True,
-) -> SocialAccount:
+    pending_nonce: str | None = None,
+) -> SocialAccount | None:
     key = getattr(settings, "SOCIAL_TOKEN_ENCRYPTION_KEY", "")
     if not str(key or "").strip():
         raise MetaOAuthConfigError(_MISSING_CONFIG_MESSAGE)
     encrypted = encrypt_token(page_access_token_plain, key)
-    await session.execute(delete(SocialAccount).where(SocialAccount.provider == provider))
-    now = datetime.now(timezone.utc)
-    account = SocialAccount(
-        provider=provider,
-        page_id=str(page_id),
-        page_name=page_name,
-        page_access_token=encrypted,
-        status=SocialAccountStatus.connected,
-        connected_at=now if connected_now else None,
-        token_checked_at=now,
-    )
-    session.add(account)
-    await session.flush()
+    ig_result = await _probe_instagram(str(page_id), page_access_token_plain, settings)
+    await lock_meta_readiness(session)
+    account = await get_facebook_account(session, refresh=True)
+    if _connection_snapshot(account) != observed:
+        return None
+    if pending_nonce is not None:
+        pending = await _get_valid_pending(session, pending_nonce)
+        if pending is None:
+            raise MetaOAuthPendingError(_SAFE_PENDING_EXPIRED)
+        pending.consumed_at = datetime.now(timezone.utc)
 
-    # IG readiness is additive; Facebook connection status remains authoritative for Facebook.
-    try:
-        ig_result = await resolve_instagram_readiness(
+    now = datetime.now(timezone.utc)
+    if account is None or account.page_id != str(page_id):
+        await session.execute(delete(SocialAccount).where(SocialAccount.provider == provider))
+        account = SocialAccount(
+            provider=provider,
             page_id=str(page_id),
-            page_access_token_plain=page_access_token_plain,
-            settings=settings,
+            fb_readiness_revision=uuid.uuid4(),
+            ig_readiness_revision=uuid.uuid4(),
         )
-        _apply_instagram_readiness(account, ig_result, checked_at=now)
-    except Exception:
-        logger.warning("instagram_readiness_resolve_failed_safe", extra={"error_type": "unexpected"})
-        account.ig_user_id = None
-        account.ig_username = None
-        account.ig_readiness_state = "unknown"
-        account.ig_readiness_checked_at = now
-        account.ig_readiness_last_error_code = "unexpected"
-        account.ig_readiness_last_error_message = "Não foi possível confirmar a prontidão do Instagram agora."
+        session.add(account)
+        previous = None
+    else:
+        previous = readiness_destinations(account)
+    account.page_name = page_name
+    account.page_access_token = encrypted
+    account.status = SocialAccountStatus.connected
+    account.connected_at = now if connected_now else None
+    account.token_checked_at = now
+    account.updated_at = now
+    _refresh_instagram(account, ig_result, now)
+    if previous is not None:
+        rotate_changed_readiness_revisions(account, previous)
     await session.flush()
     return account
+
+
+def _set_needs_reconnect(account: SocialAccount, now: datetime, reason_code: str) -> None:
+    previous = readiness_destinations(account)
+    account.status = SocialAccountStatus.needs_reconnect
+    account.token_checked_at = now
+    account.ig_readiness_state = "needs_reconnect"
+    account.ig_readiness_checked_at = now
+    account.ig_readiness_last_error_code = reason_code or "needs_reconnect"
+    account.ig_readiness_last_error_message = _instagram_message_for_state("needs_reconnect")
+    account.ig_user_id = None
+    account.ig_username = None
+    rotate_changed_readiness_revisions(account, previous)
 
 
 async def mark_needs_reconnect(
@@ -486,33 +537,18 @@ async def mark_needs_reconnect(
     reason_code: str = "needs_reconnect",
     message_safe: str = "Reconexão necessária com o Facebook.",
 ) -> MetaIntegrationStatus:
-    stmt = select(SocialAccount).where(SocialAccount.provider == "facebook")
-    result = await session.execute(stmt)
-    account = result.scalar_one_or_none()
-    if account is None:
-        return await get_current_meta_status(session)
-    now = datetime.now(timezone.utc)
-    account.status = SocialAccountStatus.needs_reconnect
-    account.token_checked_at = now
-    # IG readiness is additive; definitive FB reconnect also requires IG revalidation.
-    account.ig_readiness_state = "needs_reconnect"
-    account.ig_readiness_checked_at = now
-    account.ig_readiness_last_error_code = reason_code or "needs_reconnect"
-    account.ig_readiness_last_error_message = _instagram_message_for_state("needs_reconnect")
-    account.ig_user_id = None
-    account.ig_username = None
-    await session.flush()
+    await lock_meta_readiness(session)
+    account = await get_facebook_account(session, refresh=True)
+    if account is not None:
+        _set_needs_reconnect(account, datetime.now(timezone.utc), reason_code)
+        await session.flush()
     _ = message_safe  # reason tracked via safe status alert
     return await get_current_meta_status(session)
 
 
 async def disconnect_meta(session: AsyncSession) -> MetaActionResponse:
-    stmt = select(SocialAccount).where(SocialAccount.provider == "facebook")
-    result = await session.execute(stmt)
-    account = result.scalar_one_or_none()
-    if account is not None:
-        # Safer: delete active record so no reusable secret remains; UI shows disconnected.
-        await session.delete(account)
+    await lock_meta_readiness(session)
+    await session.execute(delete(SocialAccount).where(SocialAccount.provider == "facebook"))
     await session.execute(
         delete(SocialOAuthPending).where(SocialOAuthPending.provider == "facebook")
     )
@@ -568,7 +604,7 @@ async def _get_valid_pending(session: AsyncSession, pending_nonce: str) -> Socia
         SocialOAuthPending.consumed_at.is_(None),
         SocialOAuthPending.expires_at > datetime.now(timezone.utc),
     )
-    result = await session.execute(stmt)
+    result = await session.execute(stmt.execution_options(populate_existing=True))
     return result.scalar_one_or_none()
 
 
@@ -623,12 +659,11 @@ async def confirm_pending_selection(
     if selected is None:
         raise MetaOAuthPendingError("Página inválida para esta seleção.")
 
+    observed = _connection_snapshot(await get_facebook_account(session))
     token_plain = str(selected.get("page_access_token") or "")
     classification, valid = await _classify_current_token(token_plain, settings)
     if not valid:
         if classification == "definitive":
-            pending.consumed_at = datetime.now(timezone.utc)
-            await session.flush()
             raise MetaOAuthGraphError("Conexão com o Facebook inválida. Reconecte para continuar.")
         raise MetaOAuthGraphError(_SAFE_TRANSIENT_VERIFY)
 
@@ -640,9 +675,11 @@ async def confirm_pending_selection(
         page_access_token_plain=token_plain,
         settings=settings,
         connected_now=True,
+        observed=observed,
+        pending_nonce=pending_nonce,
     )
-    pending.consumed_at = datetime.now(timezone.utc)
-    await session.flush()
+    if account is None:
+        raise MetaOAuthGraphError(_SAFE_TRANSIENT_VERIFY)
     return MetaActionResponse(
         status="connected",
         message="Página conectada com sucesso.",
@@ -671,6 +708,7 @@ async def process_callback(
     if not code:
         return {"result": "error", "reason": "missing_code"}
 
+    observed = _connection_snapshot(await get_facebook_account(session))
     try:
         short_token = await exchange_code_for_short_lived_user_token(code, settings)
         long_token = await exchange_for_long_lived_user_token(short_token, settings)
@@ -688,10 +726,16 @@ async def process_callback(
         classification, valid = await _classify_current_token(str(page["page_access_token"]), settings)
         if not valid:
             if classification == "definitive":
-                await mark_needs_reconnect(session)
+                await lock_meta_readiness(session)
+                current = await get_facebook_account(session, refresh=True)
+                if _connection_snapshot(current) != observed:
+                    return {"result": "error", "reason": "transient"}
+                if current is not None:
+                    _set_needs_reconnect(current, datetime.now(timezone.utc), "needs_reconnect")
+                    await session.flush()
                 return {"result": "error", "reason": "needs_reconnect"}
             return {"result": "error", "reason": "transient"}
-        await replace_active_connection(
+        account = await replace_active_connection(
             session,
             provider="facebook",
             page_id=str(page["page_id"]),
@@ -699,10 +743,17 @@ async def process_callback(
             page_access_token_plain=str(page["page_access_token"]),
             settings=settings,
             connected_now=True,
+            observed=observed,
         )
+        if account is None:
+            return {"result": "error", "reason": "transient"}
         return {"result": "connected"}
 
     # Multi-page: backend-mediated pending selection with pending_nonce
+    await lock_meta_readiness(session)
+    current = await get_facebook_account(session, refresh=True)
+    if _connection_snapshot(current) != observed:
+        return {"result": "error", "reason": "transient"}
     pending_nonce = await create_pending_selection(session, pages, settings, ttl_minutes=PENDING_SELECTION_TTL_MINUTES)
     return {"result": "select_page", "pending_nonce": pending_nonce, "pending": pending_nonce}
 
@@ -720,9 +771,7 @@ async def complete_oauth_callback(
 
 async def verify_current_connection(session: AsyncSession, settings: Any) -> MetaActionResponse:
     """On-demand verification (D-09/D-10): definitive -> needs_reconnect, transient preserves state."""
-    stmt = select(SocialAccount).where(SocialAccount.provider == "facebook")
-    result = await session.execute(stmt)
-    account = result.scalar_one_or_none()
+    account = await get_facebook_account(session)
     if account is None or account.status == SocialAccountStatus.disconnected:
         return MetaActionResponse(
             status="disconnected",
@@ -733,47 +782,36 @@ async def verify_current_connection(session: AsyncSession, settings: Any) -> Met
 
     from app.services.social.crypto import SocialTokenDecryptError, decrypt_token
 
+    observed = _connection_snapshot(account)
     try:
         key = getattr(settings, "SOCIAL_TOKEN_ENCRYPTION_KEY", "")
         token_plain = decrypt_token(account.page_access_token, key)
     except (SocialTokenDecryptError, MetaOAuthConfigError):
-        await mark_needs_reconnect(session)
-        # IG readiness is additive; when FB token cannot be decrypted, reconnection is required.
-        account.ig_readiness_state = "needs_reconnect"
-        account.ig_readiness_checked_at = datetime.now(timezone.utc)
-        account.ig_readiness_last_error_code = "needs_reconnect"
-        account.ig_readiness_last_error_message = _instagram_message_for_state("needs_reconnect")
-        await session.flush()
+        classification, valid = "definitive", False
+        ig_result = None
+    else:
+        classification, valid = await _classify_current_token(token_plain, settings)
+        ig_result = await _probe_instagram(str(account.page_id), token_plain, settings) if valid else None
+
+    await lock_meta_readiness(session)
+    current = await get_facebook_account(session, refresh=True)
+    if current is None or _connection_snapshot(current) != observed:
+        status = await get_current_meta_status(session)
         return MetaActionResponse(
-            status="needs_reconnect",
-            message="Reconexão necessária com o Facebook.",
-            pending_selection=False,
-            instagram=_instagram_readiness_from_account(account),
+            status=status.status,
+            message=_SAFE_TRANSIENT_VERIFY,
+            pending_selection=status.pending_selection,
+            instagram=status.instagram,
         )
 
-    classification, valid = await _classify_current_token(token_plain, settings)
+    account = current
     now = datetime.now(timezone.utc)
     if valid:
+        previous = readiness_destinations(account)
         account.status = SocialAccountStatus.connected
         account.token_checked_at = now
-        # IG readiness is additive; Facebook connection status remains authoritative for Facebook.
-        try:
-            ig_result = await resolve_instagram_readiness(
-                page_id=str(account.page_id),
-                page_access_token_plain=token_plain,
-                settings=settings,
-            )
-            _apply_instagram_readiness(account, ig_result, checked_at=now)
-        except Exception:
-            logger.warning("instagram_readiness_verify_failed_safe", extra={"error_type": "unexpected"})
-            account.ig_readiness_state = account.ig_readiness_state or "unknown"
-            account.ig_readiness_checked_at = now
-            account.ig_readiness_last_error_code = "unexpected"
-            account.ig_readiness_last_error_message = _instagram_message_for_state(
-                account.ig_readiness_state,
-                ig_user_id=account.ig_user_id,
-                ig_username=account.ig_username,
-            )
+        _refresh_instagram(account, ig_result, now)
+        rotate_changed_readiness_revisions(account, previous)
         await session.flush()
         return MetaActionResponse(
             status="connected",
@@ -782,15 +820,7 @@ async def verify_current_connection(session: AsyncSession, settings: Any) -> Met
             instagram=_instagram_readiness_from_account(account),
         )
     if classification == "definitive":
-        account.status = SocialAccountStatus.needs_reconnect
-        account.token_checked_at = now
-        # FB definitive invalid: IG readiness must also require reconnect.
-        account.ig_readiness_state = "needs_reconnect"
-        account.ig_readiness_checked_at = now
-        account.ig_readiness_last_error_code = "needs_reconnect"
-        account.ig_readiness_last_error_message = _instagram_message_for_state("needs_reconnect")
-        account.ig_user_id = None
-        account.ig_username = None
+        _set_needs_reconnect(account, now, "needs_reconnect")
         await session.flush()
         return MetaActionResponse(
             status="needs_reconnect",

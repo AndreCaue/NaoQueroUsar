@@ -201,8 +201,6 @@ async def meta_oauth_callback(
         await session.rollback()
         return _safe_redirect(settings, "cancelled")
 
-    await session.rollback()
-
     reason = str(outcome.get("reason") or "error")
 
     if reason in {
@@ -228,6 +226,7 @@ async def meta_oauth_callback(
             reason="needs_reconnect",
         )
 
+    await session.rollback()
     return _safe_redirect(
         settings,
         "error",
