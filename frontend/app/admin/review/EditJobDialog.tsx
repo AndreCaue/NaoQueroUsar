@@ -17,7 +17,8 @@ import {
   generateSocialDraft,
   getInstagramSocialDraft,
   getInstagramSocialStatus,
-  getMetaIntegrationStatus,
+  getJobSocialReadiness,
+  setJobSocialConsent,
   getSocialDraft,
   getSocialStatus,
   prepareInstagramMedia,
@@ -28,7 +29,8 @@ import {
   type InstagramMediaPrepareResponse,
   type JobAdmin,
   type JobUpdate,
-  type MetaInstagramReadiness,
+  type SocialReadiness,
+  type SocialProvider,
   type SocialPostDraft,
   type SocialPostStatusItem,
   type SocialPublishMode,
@@ -36,6 +38,53 @@ import {
 import { buildAdminLoginHref } from "@/lib/adminReturnTo";
 import { TOKEN_KEY } from "@/lib/auth";
 import { CITY_OPTIONS, type CitySlug } from "@/lib/cities";
+
+import {
+  canEnableSocial,
+  getReadinessReason,
+  PREFILL_WARNING,
+  READINESS_ERROR,
+  showPrefillWarning,
+  SOCIAL_LABELS,
+} from "@/lib/socialReadiness";
+
+function ReadinessBanner({
+  provider, state, error, retry,
+}: {
+  provider: SocialProvider;
+  state?: SocialReadiness[SocialProvider];
+  error: boolean;
+  retry: () => void;
+}) {
+  if (canEnableSocial(state)) return null;
+  const label = SOCIAL_LABELS[provider];
+  if (!state && !error) {
+    return <p role="status" className="mt-4 text-[14px] text-fg-muted">Carregando status da integração...</p>;
+  }
+  return (
+    <div className="mt-4 rounded-lg border border-line bg-canvas p-4 text-[14px]">
+      {error ? (
+        <>
+          <p role="alert" className="text-fg-muted">{READINESS_ERROR}</p>
+          <button type="button" onClick={retry} className="min-h-11 text-accent-soft underline">
+            Tentar novamente
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="font-semibold text-fg">{label} não está pronto para publicação</p>
+          <p className="mt-2 text-fg-muted">
+            O rascunho foi mantido, mas a publicação no {label} fica desabilitada até a integração estar pronta.
+          </p>
+          <p className="mt-2 text-fg-muted">{getReadinessReason(state?.reason)}</p>
+          <a href="/admin/integracoes" className="mt-2 inline-flex min-h-11 items-center font-medium text-accent-soft underline underline-offset-4">
+            Abrir Integrações
+          </a>
+        </>
+      )}
+    </div>
+  );
+}
 
 interface FormState {
   title: string;
@@ -288,11 +337,20 @@ export function EditJobDialog({
   const retryInstagramInFlightRef = useRef(false);
 
   // Instagram review state (Phase 30)
-  const [igReadiness, setIgReadiness] = useState<MetaInstagramReadiness | null | undefined>(
-    undefined,
-  );
-  const [igReadinessError, setIgReadinessError] = useState<string | null>(null);
-  const [igEnabled, setIgEnabled] = useState(false);
+  const [readiness, setReadiness] = useState<SocialReadiness>();
+  const [readinessError, setReadinessError] = useState(false);
+  const [readinessRequest, setReadinessRequest] = useState(0);
+  const [prefillFailures, setPrefillFailures] = useState(job?.social_prefill_failures);
+  const [changingConsent, setChangingConsent] = useState<Partial<Record<SocialProvider, boolean>>>({});
+  const fbReadiness = readiness?.facebook;
+  const igReadiness = readiness?.instagram;
+  const igEnabled = canEnableSocial(igReadiness) && igReadiness.publish_enabled;
+  const fbEnabled = canEnableSocial(fbReadiness) && fbReadiness.publish_enabled;
+  const refreshReadiness = () => {
+    setReadiness(undefined);
+    setReadinessError(false);
+    setReadinessRequest((request) => request + 1);
+  };
   const [igDraft, setIgDraft] = useState<SocialPostDraft | null>(null);
   const [igCaption, setIgCaption] = useState("");
   const [igStatus, setIgStatus] = useState<SocialPostStatusItem | null>(null);
@@ -307,9 +365,6 @@ export function EditJobDialog({
   const igPrepareInFlightRef = useRef(false);
 
   const resetIgState = () => {
-    setIgReadiness(undefined);
-    setIgReadinessError(null);
-    setIgEnabled(false);
     setIgDraft(null);
     setIgCaption("");
     setIgStatus(null);
@@ -377,6 +432,9 @@ export function EditJobDialog({
     if (!open) return;
     setForm(toFormState(job));
     setErrors({});
+    setPrefillFailures(job?.social_prefill_failures);
+    setReadiness(undefined);
+    setReadinessError(false);
     resetSocialState();
     resetIgState();
   }, [job, open]);
@@ -491,44 +549,40 @@ export function EditJobDialog({
     }
   };
 
-  // Load Instagram readiness/draft/status when dialog opens.
+  useEffect(() => {
+    if (!open || !job?.id || !token) return;
+    let cancelled = false;
+    getJobSocialReadiness(token, job.id)
+      .then((value) => {
+        if (!cancelled) setReadiness(value);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        if (error instanceof ApiError && error.status === 401) handleAuthExpired();
+        else setReadinessError(true);
+      });
+    return () => { cancelled = true; };
+  }, [open, job?.id, token, readinessRequest]);
+
+  // Load Instagram draft and status independently of readiness.
   useEffect(() => {
     if (!open || !job || !token) return;
     let cancelled = false;
     setIgAction("load");
     setIgLoadError(null);
-    setIgReadinessError(null);
     setIgStatusLoading(true);
 
     Promise.all([
-      getMetaIntegrationStatus(token)
-        .then((status) => {
-          if (cancelled) return;
-          setIgReadiness(status.instagram ?? null);
-        })
-        .catch((err) => {
-          if (cancelled) return;
-          if (err instanceof ApiError && err.status === 401) {
-            handleAuthExpired();
-            return;
-          }
-          setIgReadiness(null);
-          setIgReadinessError(
-            "Não foi possível carregar a prontidão do Instagram. Tente novamente em alguns instantes.",
-          );
-        }),
       getInstagramSocialDraft(token, job.id)
         .then((draft) => {
           if (cancelled) return;
           if (draft) {
             setIgDraft(draft);
             setIgCaption(draft.text ?? "");
-            setIgEnabled(Boolean(draft.publish_enabled));
             setIgSaved(Boolean(draft.saved));
           } else {
             setIgDraft(null);
             setIgCaption("");
-            setIgEnabled(false);
             setIgSaved(false);
           }
         })
@@ -568,16 +622,6 @@ export function EditJobDialog({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, job?.id, token]);
-
-  // D-06: auto-prepare when dialog opens with IG enabled+ready, or when toggled on.
-  useEffect(() => {
-    if (!open || !job || !token) return;
-    if (!igEnabled) return;
-    if (igReadiness?.state !== "ready") return;
-    if (igMedia || igMediaLoading || igPrepareInFlightRef.current) return;
-    void prepareIgMedia(token, job.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, job?.id, token, igEnabled, igReadiness?.state]);
 
   const handleRetrySocial = async () => {
     if (!token || !job || !socialStatus?.can_retry) return;
@@ -709,11 +753,12 @@ export function EditJobDialog({
   const igOverLimit = igCharCount > 2200;
   const igHashtagCount = countHashtags(igCaption);
   const igHashtagWarning = igHashtagCount > 30;
-  const igReady = igReadiness?.state === "ready";
+  const igReady = canEnableSocial(igReadiness);
+  const fbReady = canEnableSocial(fbReadiness);
   const igFrozen = Boolean(igDraft?.frozen || (igDraft && igDraft.status !== "draft"));
   const igImageInvalid = igEnabled && (!igMedia || !igMedia.validation?.valid || !igMedia.image_url);
   const igBusy = igAction !== null;
-  const igCanSave = igReady && igEnabled && !igOverLimit && !igImageInvalid && !busy && !igFrozen && !igBusy;
+  const igCanSave = (igReady || igDraft !== null) && Boolean(igCaption.trim()) && !igOverLimit && !igFrozen && !igBusy;
 
   const close = () => {
     if (showRegenConfirm) return;
@@ -769,8 +814,22 @@ export function EditJobDialog({
     try {
       const updated = await updateJob(token, job.id, payload);
       toast("Vaga atualizada.", "success");
+      setPrefillFailures(updated.social_prefill_failures);
       onSaved(updated);
-      close();
+      const refreshMissingDrafts = [
+        !socialDraft && !isDirty
+          ? getSocialDraft(token, job.id).then((draft) => { if (draft) applyDraft(draft); })
+          : null,
+        !igDraft && !igCaption
+          ? getInstagramSocialDraft(token, job.id).then((draft) => {
+              if (!draft) return;
+              setIgDraft(draft);
+              setIgCaption(draft.text);
+              setIgSaved(draft.saved);
+            })
+          : null,
+      ];
+      await Promise.allSettled(refreshMissingDrafts);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Erro ao salvar";
       toast(`Erro: ${message}`, "error");
@@ -868,154 +927,76 @@ export function EditJobDialog({
     }
   };
 
-  const handleIgGenerate = async (publishEnabledOverride?: boolean) => {
-    if (!token || !job || !igReady || igFrozen || busy || igBusy) return;
-    const publishEnabled = publishEnabledOverride ?? igEnabled;
+  const handleIgGenerate = async () => {
+    if (!token || !job || !igReady || igFrozen || igBusy) return;
+    if (igCaption && !window.confirm("Isso vai substituir o texto atual do rascunho. Deseja continuar?")) return;
     setIgAction("generate");
     setIgActionError(null);
     try {
-      const draft = await generateInstagramSocialDraft(token, job.id, {
-        publish_mode: "publish_now",
-        publish_enabled: publishEnabled,
-      });
+      const draft = await generateInstagramSocialDraft(token, job.id, { publish_mode: "publish_now" });
       setIgDraft(draft);
-      setIgCaption(draft.text ?? "");
-      setIgEnabled(Boolean(draft.publish_enabled));
-      setIgSaved(Boolean(draft.saved));
-      if (draft.publish_enabled) {
-        await prepareIgMedia(token, job.id);
-      }
+      setIgCaption(draft.text);
+      setIgSaved(draft.saved);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        handleAuthExpired();
-        return;
-      }
-      setIgActionError(
-        err instanceof ApiError
-          ? err.message
-          : "Não foi possível gerar a legenda do Instagram.",
-      );
+      if (err instanceof ApiError && err.status === 401) handleAuthExpired();
+      else setIgActionError("Não foi possível gerar a legenda do Instagram. Tente novamente.");
     } finally {
       setIgAction(null);
     }
   };
 
   const handleIgSave = async () => {
-    if (!token || !job || !igReady || igFrozen || busy || igBusy) return;
-    if (igOverLimit) {
-      setIgActionError("A legenda do Instagram deve ter no máximo 2200 caracteres.");
-      return;
-    }
-    if (igEnabled && igImageInvalid) {
-      setIgActionError(
-        "Corrija a legenda ou a imagem do Instagram antes de salvar/publicar com Instagram ativado. O Facebook e o site não são bloqueados.",
-      );
-      return;
-    }
+    if (!token || !job || !igCanSave) return;
     setIgAction("save");
     setIgActionError(null);
     try {
       const draft = await saveInstagramSocialDraft(token, job.id, {
         text: igCaption,
         publish_mode: "publish_now",
-        publish_enabled: igEnabled,
       });
       setIgDraft(draft);
-      setIgCaption(draft.text ?? "");
-      setIgEnabled(Boolean(draft.publish_enabled));
-      setIgSaved(Boolean(draft.saved));
+      setIgCaption(draft.text);
+      setIgSaved(draft.saved);
       toast("Rascunho salvo.", "success");
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        handleAuthExpired();
-        return;
-      }
-      setIgActionError(
-        err instanceof ApiError
-          ? err.message
-          : "Não foi possível salvar o rascunho do Instagram.",
-      );
+      if (err instanceof ApiError && err.status === 401) handleAuthExpired();
+      else setIgActionError("Não foi possível salvar o rascunho do Instagram. Tente novamente.");
     } finally {
       setIgAction(null);
     }
   };
 
-  const handleIgToggle = async (nextEnabled: boolean) => {
-    if (!token || !job || !igReady || igFrozen || busy || igBusy) return;
-    setIgActionError(null);
-
-    if (nextEnabled) {
-      setIgEnabled(true);
-      setIgSaved(false);
-      if (!igDraft && !igCaption.trim()) {
-        await handleIgGenerate(true);
-        return;
-      }
-      if (igDraft) {
-        setIgAction("save");
-        try {
-          const draft = await saveInstagramSocialDraft(token, job.id, {
-            text: igCaption || igDraft.text,
-            publish_mode: "publish_now",
-            publish_enabled: true,
-          });
-          setIgDraft(draft);
-          setIgCaption(draft.text ?? "");
-          setIgEnabled(Boolean(draft.publish_enabled));
-          setIgSaved(Boolean(draft.saved));
-        } catch (err) {
-          if (err instanceof ApiError && err.status === 401) {
-            handleAuthExpired();
-            return;
-          }
-          setIgEnabled(false);
-          setIgActionError(
-            err instanceof ApiError
-              ? err.message
-              : "Não foi possível ativar a publicação no Instagram.",
-          );
-          return;
-        } finally {
-          setIgAction(null);
+  const handleConsent = async (provider: SocialProvider, enabled: boolean) => {
+    const instagram = provider === "instagram";
+    const providerState = readiness?.[provider];
+    const setError = instagram ? setIgActionError : setSocialActionError;
+    const draft = instagram ? igDraft : socialDraft;
+    if (!job || !token || changingConsent[provider] || !canEnableSocial(providerState, instagram ? igFrozen : frozen)) return;
+    setChangingConsent((current) => ({ ...current, [provider]: true }));
+    setError(null);
+    try {
+      if (enabled && !draft) {
+        if (instagram) {
+          const created = await generateInstagramSocialDraft(token, job.id, { publish_mode: "publish_now" });
+          setIgDraft(created);
+          setIgCaption((current) => current || created.text);
+          setIgSaved(created.saved);
+        } else {
+          const created = await generateSocialDraft(token, job.id, { publish_mode: "publish_now" });
+          applyDraft(created);
         }
       }
-      if (!igMedia && !igMediaLoading && !igPrepareInFlightRef.current) {
-        void prepareIgMedia(token, job.id);
+      const next = await setJobSocialConsent(token, job.id, provider, enabled, providerState.readiness_revision);
+      setReadiness((current) => current ? { ...current, [provider]: next } : current);
+      if (instagram && enabled && !igMedia) void prepareIgMedia(token, job.id);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) handleAuthExpired();
+      else {
+        if (err instanceof ApiError && err.status === 409) refreshReadiness();
+        setError(err instanceof ApiError ? err.message : "Não foi possível alterar a autorização. Tente novamente.");
       }
-      return;
-    }
-
-    // Toggle off: persist durably when draft exists (D-04/Plan 30-02 Task 2)
-    setIgEnabled(false);
-    setIgSaved(false);
-    setIgMedia(null);
-    setIgMediaError(null);
-    if (igDraft) {
-      setIgAction("save");
-      try {
-        const draft = await saveInstagramSocialDraft(token, job.id, {
-          text: igCaption || igDraft.text,
-          publish_mode: "publish_now",
-          publish_enabled: false,
-        });
-        setIgDraft(draft);
-        setIgCaption(draft.text ?? "");
-        setIgEnabled(Boolean(draft.publish_enabled));
-        setIgSaved(Boolean(draft.saved));
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          handleAuthExpired();
-          return;
-        }
-        setIgEnabled(true);
-        setIgActionError(
-          err instanceof ApiError
-            ? err.message
-            : "Não foi possível desativar a publicação no Instagram. Tente novamente.",
-        );
-      } finally {
-        setIgAction(null);
-      }
+    } finally {
+      setChangingConsent((current) => ({ ...current, [provider]: false }));
     }
   };
 
@@ -1036,7 +1017,7 @@ export function EditJobDialog({
         ? "Modelo padrão (fallback)"
         : null;
 
-  const controlsDisabled = frozen || busy || socialAction === "load";
+  const controlsDisabled = frozen || busy || saving;
   const generateLabel = hasSocialDraftContent && socialDraft ? "Regenerar com IA" : "Gerar rascunho";
   const isGenerating = socialAction === "generate";
   const isSaving = socialAction === "save";
@@ -1216,6 +1197,15 @@ export function EditJobDialog({
                 <h3 className="text-[20px] font-semibold leading-tight text-fg">
                   Post para Facebook
                 </h3>
+                <ReadinessBanner provider="facebook" state={fbReadiness} error={readinessError} retry={refreshReadiness} />
+                {showPrefillWarning(prefillFailures?.facebook, !socialDraft && !busy && !socialLoadError) ? (
+                  <p role="status" className="mt-3 text-[14px] text-fg-muted">{PREFILL_WARNING}</p>
+                ) : null}
+                <label className="mt-4 flex min-h-11 items-center gap-3 text-[14px] font-semibold">
+                  <input type="checkbox" checked={fbEnabled} disabled={!fbReady || controlsDisabled || changingConsent.facebook}
+                    onChange={(event) => void handleConsent("facebook", event.target.checked)} />
+                  Publicar no Facebook desta vaga
+                </label>
 
                 <div className="mt-4 rounded-lg border border-line bg-canvas p-4">
                   <h4 className="text-[16px] font-semibold text-fg">
@@ -1327,7 +1317,7 @@ export function EditJobDialog({
                         </a>
                       ) : null}
 
-                      {socialStatus.can_retry ? (
+                      {socialStatus.can_retry && fbReady ? (
                         <button
                           type="button"
                           onClick={() => void handleRetrySocial()}
@@ -1448,7 +1438,7 @@ export function EditJobDialog({
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          disabled={controlsDisabled}
+                          disabled={controlsDisabled || !fbReady}
                           onClick={() => setSocialPublishMode("publish_now")}
                           className={`min-h-11 rounded-lg border px-4 text-sm font-semibold transition-colors disabled:opacity-50 ${
                             socialPublishMode === "publish_now"
@@ -1460,7 +1450,7 @@ export function EditJobDialog({
                         </button>
                         <button
                           type="button"
-                          disabled={controlsDisabled}
+                          disabled={controlsDisabled || !fbReady}
                           onClick={() => setSocialPublishMode("schedule")}
                           className={`min-h-11 rounded-lg border px-4 text-sm font-semibold transition-colors disabled:opacity-50 ${
                             socialPublishMode === "schedule"
@@ -1481,7 +1471,7 @@ export function EditJobDialog({
                               id="social-schedule-date"
                               type="date"
                               value={socialDate}
-                              disabled={controlsDisabled}
+                              disabled={controlsDisabled || !fbReady}
                               onChange={(e) => {
                                 setSocialDate(e.target.value);
                                 setSocialSaved(false);
@@ -1497,7 +1487,7 @@ export function EditJobDialog({
                               id="social-schedule-time"
                               type="time"
                               value={socialTime}
-                              disabled={controlsDisabled}
+                              disabled={controlsDisabled || !fbReady}
                               onChange={(e) => {
                                 setSocialTime(e.target.value);
                                 setSocialSaved(false);
@@ -1592,37 +1582,10 @@ export function EditJobDialog({
                   </p>
                 ) : null}
 
-                {!igReady ? (
-                  <div className="mt-4 rounded-lg border border-line bg-canvas p-4">
-                    <p className="text-[14px] font-semibold text-fg">
-                      {igReadiness === undefined
-                        ? "Verificando prontidão do Instagram"
-                        : igReadiness?.state === "missing_linkage"
-                          ? "Instagram não vinculado"
-                          : igReadiness?.state === "missing_permissions"
-                            ? "Permissões do Instagram ausentes"
-                            : igReadiness?.state === "needs_reconnect"
-                              ? "Reconexão necessária para o Instagram"
-                              : "Instagram não está pronto para publicação"}
-                    </p>
-                    <p className="mt-2 text-[14px] text-fg-muted">
-                      A seção está visível, mas a publicação no Instagram fica desabilitada até a integração estar pronta.
-                    </p>
-                    <p className="mt-2 text-[14px] text-fg-muted">
-                      {igReadiness === undefined
-                        ? "Carregando status da integração do Instagram..."
-                        : igReadinessError ??
-                          igReadiness?.message ??
-                          "Não foi possível confirmar a prontidão do Instagram agora."}
-                    </p>
-                    <a
-                      href="/admin/integracoes"
-                      className="mt-2 inline-flex min-h-11 items-center text-[14px] font-medium text-accent-soft underline underline-offset-4 hover:text-accent"
-                    >
-                      Abrir Integrações
-                    </a>
-                  </div>
-                ) : (
+                <ReadinessBanner provider="instagram" state={igReadiness} error={readinessError} retry={refreshReadiness} />
+                {showPrefillWarning(prefillFailures?.instagram, !igDraft && !igBusy && !igLoadError) ? (
+                  <p role="status" className="mt-3 text-[14px] text-fg-muted">{PREFILL_WARNING}</p>
+                ) : null}
                   <div className="mt-4 space-y-4">
                     <div className="rounded-lg border border-line bg-canvas p-4">
                       <h4 className="text-[16px] font-semibold text-fg">
@@ -1751,7 +1714,7 @@ export function EditJobDialog({
                             </p>
                           ) : null}
 
-                          {igStatus.can_retry ? (
+                          {igStatus.can_retry && igReady ? (
                             <button
                               type="button"
                               onClick={() => void handleRetryInstagram()}
@@ -1770,9 +1733,9 @@ export function EditJobDialog({
                         <input
                           type="checkbox"
                           checked={igEnabled}
-                          disabled={busy || igBusy || igFrozen}
+                          disabled={!igReady || igBusy || igFrozen || saving || changingConsent.instagram}
                           onChange={(e) => {
-                            void handleIgToggle(e.target.checked);
+                            void handleConsent("instagram", e.target.checked);
                           }}
                           className="mt-1 h-5 w-5 rounded border-line-strong bg-canvas text-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft disabled:cursor-not-allowed disabled:opacity-50"
                         />
@@ -1783,7 +1746,7 @@ export function EditJobDialog({
                           <span className="mt-1 block text-[14px] text-fg-muted">
                             {igEnabled
                               ? "Revise a legenda e a imagem do Instagram antes de aprovar com Instagram ativado."
-                              : "Ative para editar a legenda e revisar a imagem do Instagram desta vaga."}
+                              : "Revise o rascunho e habilite quando quiser publicar no Instagram."}
                           </span>
                         </span>
                       </label>
@@ -1794,7 +1757,7 @@ export function EditJobDialog({
                       ) : null}
                     </div>
 
-                    {igEnabled ? (
+                    {igDraft || igReady || igMedia ? (
                       <>
                         <div>
                           <label
@@ -1806,7 +1769,7 @@ export function EditJobDialog({
                           <textarea
                             id="ig-caption"
                             value={igCaption}
-                            disabled={busy || igBusy || igFrozen}
+                            disabled={igBusy || igFrozen || saving}
                             onChange={(e) => {
                               setIgCaption(e.target.value);
                               setIgSaved(false);
@@ -1847,7 +1810,7 @@ export function EditJobDialog({
                           <button
                             type="button"
                             onClick={() => void handleIgGenerate()}
-                            disabled={!igReady || busy || igBusy || igFrozen}
+                            disabled={!igReady || igBusy || igFrozen || saving}
                             className="min-h-11 rounded-lg border border-line-strong px-4 text-sm font-semibold text-fg transition-colors hover:border-accent hover:text-accent-soft disabled:opacity-50"
                           >
                             {igAction === "generate"
@@ -1869,6 +1832,12 @@ export function EditJobDialog({
                         ) : null}
 
                         <div>
+                          {igReady && !igFrozen ? (
+                            <button type="button" disabled={igMediaLoading} onClick={() => job && token && void prepareIgMedia(token, job.id)}
+                              className="mb-2 min-h-11 rounded-lg border border-line-strong px-4 text-sm font-semibold disabled:opacity-50">
+                              Preparar imagem
+                            </button>
+                          ) : null}
                           <h4 className="mb-2 text-[14px] font-semibold text-fg">
                             Prévia da imagem do Instagram
                           </h4>
@@ -1889,7 +1858,7 @@ export function EditJobDialog({
                               />
                             ) : (
                               <p className="text-[14px] text-fg-muted">
-                                Nenhuma prévia disponível. Ative a publicação no Instagram para preparar a imagem.
+                                Nenhuma prévia disponível.
                               </p>
                             )}
                           </div>
@@ -1909,7 +1878,6 @@ export function EditJobDialog({
                       </>
                     ) : null}
                   </div>
-                )}
               </section>
             </div>
 

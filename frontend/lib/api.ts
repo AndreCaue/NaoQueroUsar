@@ -30,6 +30,7 @@ export interface JobPublic {
  * Contact fields are stripped from JobPublic and only available here.
  */
 export interface JobAdmin {
+  social_prefill_failures?: Partial<Record<SocialProvider, boolean>> | null;
   id: string;
   title: string;
   company: string | null;
@@ -409,6 +410,65 @@ export async function listAdminJobs(
 /** --- Social post draft (Phase 16) --- */
 
 export type SocialPublishMode = "publish_now" | "schedule";
+export type SocialProvider = "facebook" | "instagram";
+
+export interface SocialProviderReadiness {
+  ready: boolean;
+  reason: string;
+  readiness_revision: string | null;
+  publish_enabled: boolean;
+}
+
+export type SocialReadiness = Record<SocialProvider, SocialProviderReadiness>;
+
+export interface SocialRegisterRequest {
+  readiness_revision: string;
+  mode: SocialPublishMode;
+  scheduled_date?: string;
+  scheduled_time?: string;
+  reauthorize?: boolean;
+}
+
+async function socialJobRequest<Result>(
+  token: string,
+  jobId: string,
+  suffix = "",
+  method = "GET",
+  payload?: object,
+): Promise<Result> {
+  const res = await fetch(`${API}/api/v1/admin/jobs/${encodeURIComponent(jobId)}${suffix}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(payload ? { "Content-Type": "application/json" } : {}),
+    },
+    body: payload ? JSON.stringify(payload) : undefined,
+  });
+  if (!res.ok) throw new ApiError(await readError(res), res.status);
+  return (await res.json()) as Result;
+}
+
+export function getAdminJob(token: string, id: string): Promise<JobAdmin> {
+  return socialJobRequest(token, id);
+}
+
+export function getJobSocialReadiness(token: string, id: string): Promise<SocialReadiness> {
+  return socialJobRequest(token, id, "/social-readiness");
+}
+
+export function setJobSocialConsent(
+  token: string, id: string, provider: SocialProvider, enabled: boolean, revision: string,
+): Promise<SocialProviderReadiness> {
+  return socialJobRequest(token, id, `/social-post/${provider}/consent`, "PUT", {
+    enabled, readiness_revision: revision,
+  });
+}
+
+export function registerJobSocialPost(
+  token: string, id: string, provider: SocialProvider, payload: SocialRegisterRequest,
+): Promise<SocialPostStatusItem> {
+  return socialJobRequest(token, id, `/social-post/${provider}/register`, "POST", payload);
+}
 export type SocialDraftOrigin = "llm" | "template_fallback";
 export type SocialApproveStatus = "registered" | "skipped" | "warning";
 
@@ -823,8 +883,11 @@ export type SocialStatusValue =
   | "failed"
   | "cancelled";
 
-export interface SocialPostStatusItem {
+export interface SocialPostStatusItem extends Partial<SocialProviderReadiness> {
   job_id: string;
+  job_status?: JobStatus | null;
+  registration_block_reason?: string | null;
+  can_reauthorize?: boolean;
   job_title?: string | null;
   provider: "facebook" | "instagram";
   status: SocialStatusValue;
