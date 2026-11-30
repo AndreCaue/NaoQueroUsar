@@ -5,11 +5,12 @@ Synchronous in-request extraction per D-01: the handler calls
 returns the completed ``ExtractSummaryResponse`` on success, or a pt-BR 504
 on timeout. No background job and no polling.
 
-Persistence is exactly one transaction (D-03): ``bulk_create_pending``
+Job persistence is exactly one transaction (D-03): ``bulk_create_pending``
 only flushes; this module performs a single ``await session.commit()``
 after inserting all ``result.kept`` rows. If commit fails the session is
 rolled back and the response becomes a pt-BR 500 with "nada foi gravado".
 Discarded rows are never inserted (D-05) but are returned in the summary.
+Social drafts are prepared in separate best-effort transactions after commit.
 """
 
 import asyncio
@@ -35,6 +36,7 @@ from app.schemas.extract import (
 from app.services.extraction.blocklist import TERM_REMOVED_ALERT, strip_blocked_terms
 from app.services.extraction.client import ExtractionAPIError
 from app.services.extraction.extractor import CandidateOutcome, extract_jobs
+from app.services.social.draft_prefill import ensure_social_drafts
 
 router = APIRouter(prefix="/admin", tags=["admin-extract"])
 
@@ -128,7 +130,8 @@ async def extract_admin(
 
     if rows:
         try:
-            await bulk_create_pending(session, rows)
+            jobs = await bulk_create_pending(session, rows)
+            job_ids = [job.id for job in jobs]
             await session.commit()
         except Exception as exc:
             await session.rollback()
@@ -136,6 +139,8 @@ async def extract_admin(
                 status_code=500,
                 detail="Falha ao salvar — nada foi gravado, tente novamente",
             ) from exc
+        for job_id in job_ids:
+            await ensure_social_drafts(job_id, settings)
     # If there are no rows to persist, we still return the summary with
     # zero saved counts (and no commit needed).
 

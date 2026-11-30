@@ -125,6 +125,7 @@ class JobAdmin(BaseModel):
     contact_email: str | None = None
     contact_phone: str | None = None
     source_snippet: str | None = None
+    social_prefill_failures: dict[str, bool] = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime
     expires_at: datetime

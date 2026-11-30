@@ -224,13 +224,22 @@ async def db_session(engine):
 
 
 @pytest.fixture
-async def app(db_session):
+async def app(db_session, engine, monkeypatch):
     """The FastAPI app under test, with every external dependency stubbed.
 
     The session is redirected to the test database and the Turnstile verifier
     is replaced by :class:`FakeTurnstileVerifier`, so the whole suite runs
     **offline** — no request ever reaches Cloudflare (T-03-03).
     """
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.services.social import draft_prefill
+
+    monkeypatch.setattr(
+        draft_prefill,
+        "async_session_factory",
+        async_sessionmaker(engine, expire_on_commit=False),
+    )
     application = create_app()
 
     async def _override_get_session():

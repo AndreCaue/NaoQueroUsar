@@ -13,10 +13,64 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.db.session import get_session
 from app.models.job import Job, JobStatus
+from app.models.social_post import SocialPost, SocialPostStatus
+from app.services.social import draft_prefill
 
 VALID_CF_TOKEN = "token-de-teste"
+
+
+@pytest.mark.parametrize("approve_directly", [False, True])
+async def test_review_prefills_committed_job(
+    approve_directly, app, client, engine, admin_password, monkeypatch,
+):
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def isolated_session():
+        async with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_session] = isolated_session
+    monkeypatch.setattr(draft_prefill, "async_session_factory", factory)
+    if not approve_directly:
+        def fail_facebook(*args, **kwargs):
+            raise RuntimeError("template failure")
+
+        monkeypatch.setattr(draft_prefill, "generate_template_fallback", fail_facebook)
+
+    async with factory.begin() as session:
+        job = Job(title="Assistente", city="Americana", contact_email="rh@example.com")
+        session.add(job)
+        await session.flush()
+        job_id = job.id
+    path = f"/api/v1/admin/jobs/{job_id}"
+    try:
+        token = await _login(client, admin_password)
+        headers = {"Authorization": f"Bearer {token}"}
+        if approve_directly:
+            response = await client.patch(f"{path}/approve", headers=headers)
+            assert response.status_code == 200, response.text
+            assert response.json()["job"]["status"] == "published"
+            assert response.json()["social"]["status"] == "skipped"
+        else:
+            response = await client.put(path, json={"title": "Analista"}, headers=headers)
+            assert response.status_code == 200, response.text
+            assert response.json()["title"] == "Analista"
+            assert response.json()["social_prefill_failures"] == {"facebook": True}
+            reopened = await client.get(path, headers=headers)
+            assert reopened.json()["social_prefill_failures"] == {"facebook": True}
+        async with factory() as session:
+            posts = list(await session.scalars(select(SocialPost).where(SocialPost.job_id == job_id)))
+        expected = {"facebook", "instagram"} if approve_directly else {"instagram"}
+        assert {post.provider for post in posts} == expected
+        assert all(post.status == SocialPostStatus.draft and not post.publish_enabled for post in posts)
+    finally:
+        async with factory.begin() as session:
+            await session.execute(delete(Job).where(Job.id == job_id))
 
 
 # ---------------------------------------------------------------------------

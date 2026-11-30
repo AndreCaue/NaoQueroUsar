@@ -7,17 +7,23 @@ on commit failure (nada foi gravado).
 """
 
 from typing import Any
+from uuid import uuid4
 
 import pytest
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1 import extract as extract_module
 from app.core.config import get_settings
+from app.db.session import get_session
 from app.models.job import Job, JobStatus
+from app.models.social_post import SocialPost, SocialPostStatus
 from app.schemas.extract import ALERT_DISCARDED, ALERT_DIVERGENCE, ALERT_TRUNCATED
 from app.services.extraction.blocklist import TERM_REMOVED_ALERT, strip_blocked_terms
 from app.services.extraction.client import ExtractionAPIError
 from app.services.extraction.extractor import CandidateOutcome, ExtractionResult
 from app.services.extraction.schema import JobCandidate
+from app.services.social import draft_prefill
 
 
 def _make_candidate(**overrides: Any) -> JobCandidate:
@@ -101,6 +107,13 @@ async def test_extract_happy_path_persists_and_summarizes(client, admin_password
     token = await _get_admin_token(client, admin_password)
     settings = get_settings()
     monkeypatch.setattr(settings, "GROQ_API_KEY", "test-key")
+    prefilled = []
+
+    async def check_prefill(job_id, settings):
+        assert not db_session.in_transaction()
+        prefilled.append(job_id)
+
+    monkeypatch.setattr(extract_module, "ensure_social_drafts", check_prefill)
 
     result = _make_result()
     async def fake_extract_jobs(text, s):
@@ -139,11 +152,54 @@ async def test_extract_happy_path_persists_and_summarizes(client, admin_password
     from sqlalchemy import select
     jobs = list((await db_session.execute(select(Job))).scalars().all())
     assert len(jobs) == 2
+    assert set(prefilled) == {job.id for job in jobs}
     by_title = {j.title: j for j in jobs}
     assert by_title["Desenvolvedor Backend"].status == JobStatus.pending
     assert by_title["Estágio Suporte"].status == JobStatus.needs_review
     assert by_title["Desenvolvedor Backend"].source_snippet is not None
     assert "rh@acme.com.br" in by_title["Desenvolvedor Backend"].source_snippet
+
+
+async def test_extract_prefills_each_committed_job(app, client, engine, admin_password, monkeypatch):
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def isolated_session():
+        async with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_session] = isolated_session
+    monkeypatch.setattr(draft_prefill, "async_session_factory", factory)
+    monkeypatch.setattr(get_settings(), "GROQ_API_KEY", "test-key")
+    result = _make_result()
+    batch_id = uuid4()
+    titles = []
+    for index, (candidate, _) in enumerate(result.kept):
+        candidate.title = f"Vaga {batch_id} {index}"
+        titles.append(candidate.title)
+
+    async def fake_extract_jobs(text, settings):
+        return result
+
+    monkeypatch.setattr(extract_module, "extract_jobs", fake_extract_jobs)
+    try:
+        token = await _get_admin_token(client, admin_password)
+        response = await client.post(
+            "/api/v1/admin/extract",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"text": "Duas vagas para teste"},
+        )
+        assert response.status_code == 200, response.text
+        async with factory() as session:
+            posts = list(await session.scalars(
+                select(SocialPost).join(Job).where(Job.title.in_(titles))
+            ))
+        assert len({post.job_id for post in posts}) == 2
+        assert len(posts) == 4
+        assert {post.provider for post in posts} == {"facebook", "instagram"}
+        assert all(post.status == SocialPostStatus.draft and not post.publish_enabled for post in posts)
+    finally:
+        async with factory.begin() as session:
+            await session.execute(delete(Job).where(Job.title.in_(titles)))
 
 
 async def test_extract_discarded_not_inserted(client, admin_password, db_session, monkeypatch):

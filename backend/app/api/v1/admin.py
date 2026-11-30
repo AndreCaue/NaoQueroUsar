@@ -40,6 +40,7 @@ from app.schemas.social_posts import (
     SocialWorkerResponse,
 )
 from app.services.cities import resolve_city
+from app.services.social.draft_prefill import ensure_social_drafts, read_social_prefill_failures
 from app.services.social.image_media import prepare_instagram_media
 from app.services.social.post_generation import (
     ACTIONABLE_SITE_URL_ERROR,
@@ -176,7 +177,10 @@ async def approve(
             detail="Vaga não está na fila de revisão",
         )
 
+    fb_post = await get_by_job_provider(session, job_id, provider="facebook")
     ig_post = await get_by_job_provider(session, job_id, provider="instagram")
+    fb_post_id = fb_post.id if fb_post is not None else None
+    ig_post_id = ig_post.id if ig_post is not None else None
     if ig_post is not None and bool(getattr(ig_post, "publish_enabled", True)):
         ig_caption = (ig_post.text or "").strip()
         if len(ig_caption) > IG_CAPTION_MAX_CHARS:
@@ -220,7 +224,7 @@ async def approve(
             provider="facebook",
         )
 
-        if draft is None:
+        if draft is None or draft.id != fb_post_id:
             social_outcome = SocialApproveOutcome(
                 status="skipped",
                 code="no_draft",
@@ -286,7 +290,7 @@ async def approve(
             job_id,
             provider="instagram",
         )
-        if ig_draft is not None:
+        if ig_draft is not None and ig_draft.id == ig_post_id:
             if ig_draft.status == SocialPostStatus.scheduled:
                 if ig_draft.scheduled_at is not None and ig_draft.scheduled_at <= now_utc():
                     dispatch_post_ids.append(ig_draft.id)
@@ -322,6 +326,11 @@ async def approve(
         except Exception:
             pass
 
+    await ensure_social_drafts(job_id, settings)
+    failures = await read_social_prefill_failures(job_id)
+    if failures is not None:
+        job_response.social_prefill_failures = failures
+
     return JobApproveResponse(
         job=job_response,
         social=social_outcome,
@@ -340,6 +349,7 @@ async def update(
     payload: JobUpdate,
     session: AsyncSession = Depends(get_session),
     claims: dict = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
 ) -> JobAdmin:
     """Edit a job (partial update — only provided fields are applied).
 
@@ -365,7 +375,12 @@ async def update(
             status_code=422, detail="Dados inválidos para a vaga"
         ) from exc
     await session.refresh(job)
-    return JobAdmin.model_validate(job)
+    job_response = JobAdmin.model_validate(job)
+    await ensure_social_drafts(job_id, settings)
+    failures = await read_social_prefill_failures(job_id)
+    if failures is not None:
+        job_response.social_prefill_failures = failures
+    return job_response
 
 
 # ---------------------------------------------------------------------------
