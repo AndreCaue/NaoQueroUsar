@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.job import Job
@@ -30,6 +31,21 @@ async def get_by_job_provider(
     return await session.scalar(stmt)
 
 
+async def insert_missing_draft(
+    session: AsyncSession, job_id: uuid.UUID, provider: str, text: str
+) -> None:
+    stmt = insert(SocialPost).values(
+        job_id=job_id,
+        provider=provider,
+        text=text,
+        status=SocialPostStatus.draft,
+        publish_enabled=False,
+    )
+    await session.execute(
+        stmt.on_conflict_do_nothing(constraint="uq_social_posts_job_provider")
+    )
+
+
 async def upsert_draft(
     session: AsyncSession,
     job_id: uuid.UUID,
@@ -42,7 +58,7 @@ async def upsert_draft(
     """Cria ou atualiza rascunho por (job_id, provider)."""
     post = await get_by_job_provider(session, job_id, provider=provider)
     if post is None:
-        post = SocialPost(
+        stmt = insert(SocialPost).values(
             job_id=job_id,
             provider=provider,
             text=text,
@@ -50,9 +66,16 @@ async def upsert_draft(
             scheduled_at=scheduled_at,
             publish_enabled=True if publish_enabled is None else bool(publish_enabled),
         )
-        session.add(post)
-        await session.flush()
-        return post
+        post = await session.scalar(
+            stmt.on_conflict_do_nothing(
+                constraint="uq_social_posts_job_provider"
+            ).returning(SocialPost)
+        )
+        if post is not None:
+            return post
+        post = await get_by_job_provider(session, job_id, provider=provider)
+        if post is None:
+            raise RuntimeError("Social draft disappeared after insert conflict")
 
     if post.status != SocialPostStatus.draft:
         raise ValueError("frozen")
