@@ -172,6 +172,10 @@ async def test_save_schedule_persists_brt_as_utc_and_publish_now_accepted(client
 
 @pytest.mark.asyncio
 async def test_mutation_rejected_when_draft_scheduled_frozen(client, db_session, admin_password, monkeypatch, seed_connected_facebook_account):
+    async def skip_dispatch(_post_id):
+        pass
+
+    monkeypatch.setattr("app.api.v1.admin.process_social_post_safe", skip_dispatch)
     token = await _login(client, admin_password)
     job = await _seed_job(db_session)
     monkeypatch.setenv("SITE_PUBLIC_URL", "https://site.exemplo/")
@@ -272,6 +276,10 @@ async def test_approve_without_draft_skips_social_and_keeps_job_published(client
 
 @pytest.mark.asyncio
 async def test_approve_with_draft_registers_scheduled(client, db_session, admin_password, monkeypatch, seed_connected_facebook_account):
+    async def skip_dispatch(_post_id):
+        pass
+
+    monkeypatch.setattr("app.api.v1.admin.process_social_post_safe", skip_dispatch)
     token = await _login(client, admin_password)
     job = await _seed_job(db_session)
     monkeypatch.setenv("SITE_PUBLIC_URL", "https://site.exemplo/")
