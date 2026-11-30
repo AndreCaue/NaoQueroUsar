@@ -48,6 +48,109 @@ async def _grant_publish_consent(session, account, *posts):
 
 
 @pytest.mark.asyncio
+async def test_register_requires_admin_published_job_and_current_consent(
+    client, db_session, admin_password, seed_connected_facebook_account, monkeypatch,
+):
+    token = await _login(client, admin_password)
+    headers = {"Authorization": f"Bearer {token}"}
+    job = await _seed_pending_job(db_session)
+    account = seed_connected_facebook_account
+    revision = str(account.fb_readiness_revision)
+    url = f"/api/v1/admin/jobs/{job.id}/social-post/facebook/register"
+    assert (await client.post(url, json={"readiness_revision": revision})).status_code == 401
+    assert (await client.post(url, headers=headers, json={"readiness_revision": revision})).status_code == 409
+    assert (await client.post(
+        url.replace("/facebook/", "/other/"), headers=headers, json={"readiness_revision": revision},
+    )).status_code == 422
+    assert (await client.patch(f"/api/v1/admin/jobs/{job.id}/approve", headers=headers)).status_code == 200
+    # The committed direct-approval prefill is exercised separately. The main test
+    # fixture rolls the job back, so seed its draft within that fixture's transaction.
+    from app.crud.social_posts import get_by_job_provider
+    post = await get_by_job_provider(db_session, job.id)
+    if post is None:
+        post = SocialPost(job_id=job.id, provider="facebook", text="Draft revisado")
+        db_session.add(post)
+        await db_session.flush()
+    assert (await client.post(url, headers=headers, json={"readiness_revision": revision})).status_code == 409
+
+    consent = await client.put(
+        url.replace("/register", "/consent"),
+        headers=headers, json={"enabled": True, "readiness_revision": revision},
+    )
+    assert consent.status_code == 200, consent.text
+    assert (await client.post(
+        url, headers=headers, json={"readiness_revision": str(uuid.uuid4())},
+    )).status_code == 409
+    dispatched = []
+    monkeypatch.setattr(BackgroundTasks, "add_task", lambda _, fn, post_id: dispatched.append(post_id))
+    body = {
+        "readiness_revision": revision, "mode": "schedule",
+        "scheduled_date": "2030-03-01", "scheduled_time": "12:00",
+    }
+    first = await client.post(url, headers=headers, json=body)
+    second = await client.post(url, headers=headers, json={"readiness_revision": revision})
+    assert first.status_code == second.status_code == 200, (first.text, second.text)
+    assert first.json() == second.json()
+    assert first.json()["status"] == "scheduled"
+    assert first.json()["scheduled_at"] == "2030-03-01T15:00:00Z"
+    assert dispatched == []
+
+
+@pytest.mark.parametrize("destination", ["same", "different_page", "different_user", "legacy"])
+@pytest.mark.asyncio
+async def test_register_frozen_instagram_requires_compatible_destination(
+    destination, client, db_session, admin_password, seed_published_job,
+    seed_connected_facebook_account, monkeypatch,
+):
+    account = seed_connected_facebook_account
+    account.ig_user_id = "current-ig"
+    account.ig_readiness_state = "ready"
+    previous_page = "old-page" if destination == "different_page" else account.page_id
+    previous_user = "old-ig" if destination == "different_user" else account.ig_user_id
+    post = SocialPost(
+        job_id=seed_published_job.id, provider="instagram", text="Preserve a legenda",
+        status=SocialPostStatus.failed, publish_enabled=True,
+        consented_readiness_revision=uuid.uuid4(), attempts=2, last_error="Resultado ambíguo",
+        ig_reconciliation_required=True, ig_reconciliation_state="needs_reconciliation",
+        ig_attempt_id=uuid.uuid4() if destination != "legacy" else None,
+        ig_attempt_page_id=previous_page if destination != "legacy" else None,
+        ig_attempt_user_id=previous_user if destination != "legacy" else None,
+        ig_container_id="container-original",
+    )
+    db_session.add(post)
+    await db_session.flush()
+    token = await _login(client, admin_password)
+    headers = {"Authorization": f"Bearer {token}"}
+    base = f"/api/v1/admin/jobs/{seed_published_job.id}"
+    dispatched = []
+    monkeypatch.setattr(BackgroundTasks, "add_task", lambda _, fn, post_id: dispatched.append(post_id))
+    status = await client.get(f"{base}/instagram/social-status", headers=headers)
+    metadata = status.json()
+    response = await client.post(
+        f"{base}/social-post/instagram/register", headers=headers,
+        json={"readiness_revision": str(account.ig_readiness_revision), "reauthorize": True},
+    )
+    if destination == "same":
+        assert metadata["can_reauthorize"]
+        assert response.status_code == 200, response.text
+        assert dispatched == [post.id]
+        assert post.consented_readiness_revision == account.ig_readiness_revision
+        assert response.json()["can_retry"]
+    else:
+        assert not metadata["can_reauthorize"]
+        assert "conta original" in metadata["registration_block_reason"]
+        assert response.status_code == 409, response.text
+        assert "conta original" in response.json()["detail"]
+        assert dispatched == []
+        assert post.consented_readiness_revision != account.ig_readiness_revision
+    assert post.ig_container_id == "container-original"
+    assert (post.ig_attempt_page_id, post.ig_attempt_user_id) == (
+        (None, None) if destination == "legacy" else (previous_page, previous_user)
+    )
+    assert post.attempts == 2 and post.text == "Preserve a legenda"
+
+
+@pytest.mark.asyncio
 async def test_scaffold_phase17():
     assert True
 
@@ -69,11 +172,10 @@ async def test_approve_enqueues_immediate_dispatch_for_due_registered_post(
     await _grant_publish_consent(db_session, seed_connected_facebook_account, post)
 
     calls = []
-    original_add_task = BackgroundTasks.add_task
 
     def spy_add_task(self, func, *args, **kwargs):
         calls.append((getattr(func, "__name__", str(func)), args, kwargs))
-        return original_add_task(self, func, *args, **kwargs)
+        return None
 
     monkeypatch.setattr(BackgroundTasks, "add_task", spy_add_task)
 
@@ -96,11 +198,10 @@ async def test_approve_without_draft_does_not_enqueue_dispatch(client, db_sessio
     job = await _seed_pending_job(db_session)
 
     calls = []
-    original_add_task = BackgroundTasks.add_task
 
     def spy_add_task(self, func, *args, **kwargs):
         calls.append((func, args, kwargs))
-        return original_add_task(self, func, *args, **kwargs)
+        return None
 
     monkeypatch.setattr(BackgroundTasks, "add_task", spy_add_task)
 
@@ -203,11 +304,10 @@ async def test_approve_dispatches_fb_and_ig_independently(
     await _grant_publish_consent(db_session, seed_connected_facebook_account, fb, ig)
 
     calls = []
-    original_add_task = BackgroundTasks.add_task
 
     def spy_add_task(self, func, *args, **kwargs):
         calls.append((getattr(func, "__name__", str(func)), args))
-        return original_add_task(self, func, *args, **kwargs)
+        return None
 
     monkeypatch.setattr(BackgroundTasks, "add_task", spy_add_task)
 
@@ -254,14 +354,13 @@ async def test_approve_ig_dispatch_failure_does_not_block_fb(
     await _grant_publish_consent(db_session, seed_connected_facebook_account, fb, ig)
 
     calls = []
-    original_add_task = BackgroundTasks.add_task
 
     def spy_add_task(self, func, *args, **kwargs):
         calls.append((getattr(func, "__name__", str(func)), args))
         # fail only for IG dispatch
         if args and str(args[0]) == str(ig.id):
             raise RuntimeError("ig dispatch fail")
-        return original_add_task(self, func, *args, **kwargs)
+        return None
 
     monkeypatch.setattr(BackgroundTasks, "add_task", spy_add_task)
 
@@ -471,11 +570,10 @@ async def test_approve_dispatches_fb_and_ig_independently_publ01(
     await _grant_publish_consent(db_session, seed_connected_facebook_account, fb, ig)
 
     calls = []
-    original_add_task = BackgroundTasks.add_task
 
     def spy_add_task(self, func, *args, **kwargs):
         calls.append((getattr(func, "__name__", str(func)), [str(a) for a in args]))
-        return original_add_task(self, func, *args, **kwargs)
+        return None
 
     monkeypatch.setattr(BackgroundTasks, "add_task", spy_add_task)
 
@@ -516,7 +614,6 @@ async def test_approve_ig_dispatch_failure_does_not_block_fb_or_site(
     db_session.add_all([fb, ig])
     await _grant_publish_consent(db_session, seed_connected_facebook_account, fb, ig)
 
-    original_add_task = BackgroundTasks.add_task
     calls = []
 
     def flaky_add_task(self, func, *args, **kwargs):
@@ -524,7 +621,7 @@ async def test_approve_ig_dispatch_failure_does_not_block_fb_or_site(
         calls.append(str(args[0]) if args else None)
         if args and str(args[0]) == str(ig.id):
             raise RuntimeError("ig dispatch fail")
-        return original_add_task(self, func, *args, **kwargs)
+        return None
 
     monkeypatch.setattr(BackgroundTasks, "add_task", flaky_add_task)
 

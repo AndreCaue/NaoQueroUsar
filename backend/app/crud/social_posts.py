@@ -150,6 +150,8 @@ def ig_needs_reconciliation(post: SocialPost) -> bool:
         getattr(post, "ig_attempt_in_flight", False)
         or getattr(post, "ig_reconciliation_required", False)
         or getattr(post, "ig_reconciliation_state", None) == "needs_reconciliation"
+        or (hasattr(post, "ig_attempt_id") and post.ig_attempt_id is None
+            and post.status == SocialPostStatus.publishing)
     )
 
 
@@ -281,6 +283,10 @@ async def claim_for_publishing(
         return "skipped"
     if ig_destination_blocked(post, account):
         return "skipped"
+    if post.status == SocialPostStatus.failed and not compute_social_retry_state(
+        post, account.status if account is not None else None, now=now,
+    )[0]:
+        return "skipped"
     recovering = (
         post.status == SocialPostStatus.publishing
         and post.provider == "instagram"
@@ -290,10 +296,10 @@ async def claim_for_publishing(
     )
     if not recovering and post.status not in {SocialPostStatus.scheduled, SocialPostStatus.failed}:
         return "skipped"
-    post.status = SocialPostStatus.publishing
-    post.updated_at = now or datetime.now(timezone.utc)
     if post.provider == "instagram" and not ig_needs_reconciliation(post):
         post.ig_attempt_id = uuid.uuid4()
+    post.status = SocialPostStatus.publishing
+    post.updated_at = now or datetime.now(timezone.utc)
     await session.flush()
     return "claimed"
 

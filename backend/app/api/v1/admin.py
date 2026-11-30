@@ -16,8 +16,12 @@ from app.crud.jobs import (
 )
 from app.crud.social_accounts import get_facebook_account, lock_meta_readiness
 from app.crud.social_posts import (
+    IG_DESTINATION_BLOCK,
+    build_social_status_item,
+    compute_social_retry_state,
     get_by_job_provider,
     get_job_social_status_item,
+    ig_destination_blocked,
     list_social_post_logs,
     list_social_status_items,
     mark_scheduled,
@@ -34,6 +38,7 @@ from app.schemas.social_posts import (
     SocialProvider,
     SocialProviderReadiness,
     SocialReadinessResponse,
+    SocialRegisterRequest,
     SocialPostDraftRequest,
     SocialPostDraftResponse,
     SocialPostLogItem,
@@ -753,6 +758,118 @@ IG_IMAGE_INVALID_DETAIL = (
     "Corrija a imagem do Instagram ou desative a publicação no Instagram desta vaga. "
     "O Facebook e o site não são bloqueados."
 )
+
+
+@router.post(
+    "/jobs/{job_id}/social-post/{provider}/register",
+    response_model=SocialPostStatusItem,
+)
+async def register_job_social_post(
+    job_id: uuid.UUID,
+    provider: SocialProvider,
+    payload: SocialRegisterRequest,
+    background_tasks: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+    claims: dict = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+) -> SocialPostStatusItem:
+    job = await get_job(session, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Vaga não encontrada")
+    if job.status != JobStatus.published:
+        raise HTTPException(status_code=409, detail="Publique a vaga no site antes de registrar o post social.")
+    post = await get_by_job_provider(session, job_id, provider)
+    if post is None:
+        raise HTTPException(status_code=404, detail="Rascunho social não encontrado")
+
+    # Prepare media before taking account and post locks. Recheck the exact
+    # inputs below before accepting the registration.
+    expected_post_id, expected_text = post.id, post.text
+    expected_image_hash = None
+    if provider == "instagram" and post.status == SocialPostStatus.draft:
+        account = await get_facebook_account(session, refresh=True)
+        readiness = stored_provider_readiness(account, provider)
+        if has_publish_consent(post, readiness) and payload.readiness_revision == readiness.readiness_revision:
+            caption = expected_text.strip()
+            if not caption:
+                raise HTTPException(status_code=422, detail="Texto do rascunho é obrigatório.")
+            if len(caption) > IG_CAPTION_MAX_CHARS:
+                raise HTTPException(status_code=422, detail=IG_CAPTION_TOO_LONG_DETAIL)
+            expected_image_hash = compute_ig_card_hash(job)
+            media = await prepare_instagram_media(session, job_id, settings=settings)
+            if not media.validation.valid:
+                raise HTTPException(status_code=422, detail=IG_IMAGE_INVALID_DETAIL)
+
+    await lock_meta_readiness(session)
+    account = await get_facebook_account(session, refresh=True)
+    readiness = stored_provider_readiness(account, provider)
+    job = await session.get(Job, job_id, populate_existing=True, with_for_update=True)
+    post = await get_by_job_provider(session, job_id, provider, for_update=True)
+    if job is None or post is None or post.id != expected_post_id:
+        raise HTTPException(status_code=409, detail="A vaga ou o rascunho mudou. Atualize e tente novamente.")
+    if job.status != JobStatus.published:
+        raise HTTPException(status_code=409, detail="Publique a vaga no site antes de registrar o post social.")
+    if ig_destination_blocked(post, account):
+        raise HTTPException(status_code=409, detail=IG_DESTINATION_BLOCK)
+    if not readiness.ready or payload.readiness_revision != readiness.readiness_revision:
+        raise HTTPException(status_code=409, detail="A integração mudou ou está indisponível. Atualize a prontidão e revise novamente.")
+    if post.external_post_id or post.status not in {
+        SocialPostStatus.draft, SocialPostStatus.scheduled, SocialPostStatus.failed,
+    }:
+        raise HTTPException(status_code=409, detail="O estado atual da publicação impede um novo registro.")
+
+    consented = has_publish_consent(post, readiness)
+    dispatch = False
+    now = now_utc()
+    if post.status == SocialPostStatus.draft:
+        if not consented:
+            raise HTTPException(status_code=409, detail="Revise e habilite a publicação desta vaga.")
+        if not post.text.strip():
+            raise HTTPException(status_code=422, detail="Texto do rascunho é obrigatório.")
+        link = ""
+        if provider == "facebook":
+            try:
+                link = build_public_job_link(job_id, settings=settings)
+            except SocialPostLinkError as exc:
+                raise HTTPException(status_code=422, detail=ACTIONABLE_SITE_URL_ERROR) from exc
+        safe_text = sanitize_and_enforce_policy(post.text, job, link=link, settings=settings)
+        if not safe_text:
+            raise HTTPException(status_code=422, detail="Texto do rascunho é obrigatório.")
+        if provider == "instagram":
+            if len(safe_text) > IG_CAPTION_MAX_CHARS:
+                raise HTTPException(status_code=422, detail=IG_CAPTION_TOO_LONG_DETAIL)
+            if post.text != expected_text or compute_ig_card_hash(job) != expected_image_hash:
+                raise HTTPException(status_code=409, detail="O rascunho do Instagram mudou. Revise-o para publicar.")
+        scheduled_at = _resolve_draft_schedule(
+            payload.mode, payload.scheduled_date, payload.scheduled_time,
+        ) or now
+        await mark_scheduled(session, post, text=safe_text, scheduled_at=scheduled_at)
+        dispatch = scheduled_at <= now
+    elif not consented:
+        if not payload.reauthorize:
+            raise HTTPException(status_code=409, detail="Confirme a reautorização da publicação.")
+        if post.status == SocialPostStatus.failed:
+            can_retry, reason = compute_social_retry_state(post, _facebook_account_status_value(account))
+            if not can_retry:
+                raise HTTPException(status_code=409, detail=reason)
+        post.publish_enabled = True
+        post.consented_readiness_revision = readiness.readiness_revision
+        dispatch = post.status == SocialPostStatus.failed or post.scheduled_at is None or post.scheduled_at <= now
+        if post.status == SocialPostStatus.scheduled and post.scheduled_at is None:
+            post.scheduled_at = now
+    elif post.status == SocialPostStatus.failed:
+        raise HTTPException(status_code=409, detail="Use a opção de tentar novamente para esta publicação.")
+
+    item = build_social_status_item(
+        job_id=job_id, job_title=job.title, job_status=job.status.value,
+        provider=provider, post=post, readiness=readiness, account=account,
+        account_status=_facebook_account_status_value(account),
+    )
+    post_id = post.id
+    await session.commit()
+    if dispatch:
+        background_tasks.add_task(process_social_post_safe, post_id)
+    return item
 
 
 @router.get("/jobs/{job_id}/social-post", response_model=SocialPostDraftResponse)

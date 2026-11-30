@@ -34,6 +34,14 @@ class SocialConsentRequest(BaseModel):
     readiness_revision: uuid.UUID | None = None
 
 
+class SocialRegisterRequest(BaseModel):
+    readiness_revision: uuid.UUID
+    mode: SocialPublishMode = "publish_now"
+    scheduled_date: str | None = None
+    scheduled_time: str | None = None
+    reauthorize: bool = False
+
+
 SocialPostStatusLiteral = Literal[
     "draft", "scheduled", "publishing", "published", "failed", "cancelled"
 ]
@@ -98,6 +106,8 @@ class SocialPostStatusItem(SocialProviderReadiness):
     published_at: datetime | None = None
     can_retry: bool = False
     retry_block_reason: str | None = None
+    can_reauthorize: bool = False
+    registration_block_reason: str | None = None
     published_permalink: str | None = None
     ig_container_id: str | None = None
     ig_media_id: str | None = None
