@@ -353,6 +353,7 @@ export function EditJobDialog({
   const [readinessRequest, setReadinessRequest] = useState(0);
   const [prefillFailures, setPrefillFailures] = useState(job?.social_prefill_failures);
   const [changingConsent, setChangingConsent] = useState<Partial<Record<SocialProvider, boolean>>>({});
+  const consentSession = useRef(0);
   const fbReadiness = readiness?.facebook;
   const igReadiness = readiness?.instagram;
   const igEnabled = canEnableSocial(igReadiness) && igReadiness.publish_enabled;
@@ -441,6 +442,8 @@ export function EditJobDialog({
   // Reset on every open, not just when the object identity changes.
   useEffect(() => {
     if (!open) return;
+    consentSession.current += 1;
+    setChangingConsent({});
     setForm(toFormState(job));
     setErrors({});
     setPrefillFailures(job?.social_prefill_failures);
@@ -448,6 +451,7 @@ export function EditJobDialog({
     setReadinessError(false);
     resetSocialState();
     resetIgState();
+    return () => { consentSession.current += 1; };
   }, [job, open]);
 
   const handleAuthExpired = () => {
@@ -999,31 +1003,37 @@ export function EditJobDialog({
     const setError = instagram ? setIgActionError : setSocialActionError;
     const draft = instagram ? igDraft : socialDraft;
     if (!job || !token || changingConsent[provider] || !canEnableSocial(providerState, instagram ? igFrozen : frozen)) return;
+    const session = consentSession.current;
+    const stillOpen = () => consentSession.current === session && dialogRef.current?.open;
     setChangingConsent((current) => ({ ...current, [provider]: true }));
     setError(null);
     try {
       if (enabled && !draft) {
         if (instagram) {
           const created = await generateInstagramSocialDraft(token, job.id, { publish_mode: "publish_now" });
+          if (!stillOpen()) return;
           setIgDraft(created);
           setIgCaption((current) => current || created.text);
           setIgSaved(created.saved);
         } else {
           const created = await generateSocialDraft(token, job.id, { publish_mode: "publish_now" });
+          if (!stillOpen()) return;
           applyDraft(created);
         }
       }
       const next = await setJobSocialConsent(token, job.id, provider, enabled, providerState.readiness_revision);
+      if (!stillOpen()) return;
       setReadiness((current) => current ? { ...current, [provider]: next } : current);
       if (instagram && enabled && !igMedia) void prepareIgMedia(token, job.id);
     } catch (err) {
+      if (!stillOpen()) return;
       if (err instanceof ApiError && err.status === 401) handleAuthExpired();
       else {
         if (err instanceof ApiError && err.status === 409) refreshReadiness();
         setError(err instanceof ApiError ? err.message : "Não foi possível alterar a autorização. Tente novamente.");
       }
     } finally {
-      setChangingConsent((current) => ({ ...current, [provider]: false }));
+      if (stillOpen()) setChangingConsent((current) => ({ ...current, [provider]: false }));
     }
   };
 
