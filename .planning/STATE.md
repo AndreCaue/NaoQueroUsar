@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
 status: executing
-stopped_at: Phase 34 context updated (gap closure/handoff decisions)
-last_updated: "2026-11-29T23:36:25.023Z"
+stopped_at: Phase 36 context gathered
+last_updated: "2026-11-30T16:22:39.753Z"
 last_activity: 2026-11-29 -- Phase 34 execution started
 progress:
   total_phases: 4
   completed_phases: 2
   total_plans: 3
-  completed_plans: 7
+  completed_plans: 8
   percent: 50
 ---
 
@@ -102,7 +102,7 @@ None.
 
 ### Blockers/Concerns
 
-- **Phase 34 CITY-02 operational handoff:** PENDENTE execução real no ambiente alvo; não bloqueia fechamento do milestone v1.6 (D-21), mas fechamento operacional CITY-02 exige evidência real em 34-CLEANUP-EVIDENCE.md (PRE/POST, contagens por cidade/status, Remoto, impacto social, ambiente, timestamp UTC, operador; remaining_outside_whitelist=0).
+- **Phase 34 CITY-02 operational handoff:** PENDENTE execuï¿½ï¿½o real no ambiente alvo; nï¿½o bloqueia fechamento do milestone v1.6 (D-21), mas fechamento operacional CITY-02 exige evidï¿½ncia real em 34-CLEANUP-EVIDENCE.md (PRE/POST, contagens por cidade/status, Remoto, impacto social, ambiente, timestamp UTC, operador; remaining_outside_whitelist=0).
 - **Phase 34 gap-replan decision-coverage override (2026-11-29):** `--gaps` replan criou apenas 34-07/34-08 para gaps remanescentes. Gate 13a reportou 0/25 D-NN citados porque D-01..D-16/D-24/D-25 foram implementados nos planos 34-01..34-06; D-17..D-23 sÃ£o decisÃµes de handoff/gap parcialmente referenciadas por contexto. UsuÃ¡rio optou por "Proceed anyway"; verify-phase pode re-superficiar.
 - **v1.6 open decisions:** Exact "criar vaga revisada" trigger touchpoints; FB auto-fill generation mode (template preferred vs LLM with strict budget); FB not-ready contract interaction with `publish_enabled`/approve flow; city cleanup FK audit and pre-count/export evidence; salary `exclude_unset`/partial update semantics.
 - **v1.5 open decisions (carry-over, out of v1.6 scope unless pulled in):** Image origin, card format/storage/serving, image generation strategy, and token renewal/alert strategy.
@@ -148,7 +148,7 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 
 ## Session Continuity
 
-Last session: 2026-11-29T21:23:14.685Z
-Stopped at: Phase 34 context updated (gap closure/handoff decisions)
-Resume file: .planning/phases/34-city-contract-cleanup-and-compatibility/34-CONTEXT.md
+Last session: 2026-11-30T16:22:39.719Z
+Stopped at: Phase 36 context gathered
+Resume file: .planning/phases/36-social-draft-auto-prefill-and-readiness-ux/36-CONTEXT.md
 Next: `/gsd-discuss-phase 34` â€” Phase 35 is complete, but roadmap dependency order places Phase 34 before Phase 36; confirm whether to execute Phase 34 next
