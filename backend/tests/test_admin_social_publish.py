@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi import BackgroundTasks
@@ -87,6 +88,20 @@ async def test_register_requires_admin_published_job_and_current_consent(
         "readiness_revision": revision, "mode": "schedule",
         "scheduled_date": "2030-03-01", "scheduled_time": "12:00",
     }
+
+    async def lookup_during_edit(session, job_id, provider, *, for_update=False):
+        row = await get_by_job_provider(session, job_id, provider, for_update=for_update)
+        if for_update or row is None:
+            return row
+        return SimpleNamespace(id=row.id, status=row.status, text="Texto anterior")
+
+    with monkeypatch.context() as editing:
+        editing.setattr("app.api.v1.admin.get_by_job_provider", lookup_during_edit)
+        changed = await client.post(url, headers=headers, json=body)
+    assert changed.status_code == 409
+    assert "rascunho social mudou" in changed.json()["detail"]
+    assert dispatched == []
+
     first = await client.post(url, headers=headers, json=body)
     second = await client.post(url, headers=headers, json={"readiness_revision": revision})
     assert first.status_code == second.status_code == 200, (first.text, second.text)

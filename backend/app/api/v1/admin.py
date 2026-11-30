@@ -50,7 +50,11 @@ from app.schemas.social_posts import (
 )
 from app.services.cities import resolve_city
 from app.services.social.draft_prefill import ensure_social_drafts, read_social_prefill_failures
-from app.services.social.image_media import compute_ig_card_hash, prepare_instagram_media
+from app.services.social.image_media import (
+    compute_ig_card_hash,
+    get_stored_instagram_media,
+    prepare_instagram_media,
+)
 from app.services.social.post_generation import (
     ACTIONABLE_SITE_URL_ERROR,
     SocialPostLinkError,
@@ -144,6 +148,22 @@ async def get_job_detail(
     if job is None:
         raise HTTPException(status_code=404, detail="Vaga não encontrada")
     return JobAdmin.model_validate(job)
+
+
+@router.get("/jobs/{job_id}/instagram/media", response_model=InstagramMediaPrepareResponse)
+async def read_job_instagram_media(
+    job_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    claims: dict = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+) -> InstagramMediaPrepareResponse:
+    job = await get_job(session, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Vaga não encontrada")
+    result = await get_stored_instagram_media(session, job, settings)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Imagem do Instagram ainda não preparada.")
+    return result
 
 
 @router.post("/jobs/{job_id}/instagram/media/prepare", response_model=InstagramMediaPrepareResponse)
@@ -271,20 +291,18 @@ async def approve(
                 if social_outcome.status != "registered":
                     social_outcome = _blocked_approval(readiness.ready)
                 continue
-            if provider == "instagram":
-                if (
-                    current_job is None
-                    or post.text != expected_text
-                    or compute_ig_card_hash(current_job) != ig_media_version
-                ):
-                    await session.rollback()
-                    if social_outcome.status != "registered":
-                        social_outcome = SocialApproveOutcome(
-                            status="skipped",
-                            code="draft_changed",
-                            message="O rascunho do Instagram mudou. Revise-o para publicar.",
-                        )
-                    continue
+            if post.text != expected_text or (
+                provider == "instagram"
+                and (current_job is None or compute_ig_card_hash(current_job) != ig_media_version)
+            ):
+                await session.rollback()
+                if social_outcome.status != "registered":
+                    social_outcome = SocialApproveOutcome(
+                        status="skipped",
+                        code="draft_changed",
+                        message="O rascunho social mudou. Revise-o para publicar.",
+                    )
+                continue
             scheduled_at = post.scheduled_at
             if post.status == SocialPostStatus.draft:
                 scheduled_at = scheduled_at or now_utc()
@@ -824,6 +842,8 @@ async def register_job_social_post(
     if post.status == SocialPostStatus.draft:
         if not consented:
             raise HTTPException(status_code=409, detail="Revise e habilite a publicação desta vaga.")
+        if post.text != expected_text:
+            raise HTTPException(status_code=409, detail="O rascunho social mudou. Revise-o para publicar.")
         if not post.text.strip():
             raise HTTPException(status_code=422, detail="Texto do rascunho é obrigatório.")
         link = ""
@@ -838,7 +858,7 @@ async def register_job_social_post(
         if provider == "instagram":
             if len(safe_text) > IG_CAPTION_MAX_CHARS:
                 raise HTTPException(status_code=422, detail=IG_CAPTION_TOO_LONG_DETAIL)
-            if post.text != expected_text or compute_ig_card_hash(job) != expected_image_hash:
+            if compute_ig_card_hash(job) != expected_image_hash:
                 raise HTTPException(status_code=409, detail="O rascunho do Instagram mudou. Revise-o para publicar.")
         scheduled_at = _resolve_draft_schedule(
             payload.mode, payload.scheduled_date, payload.scheduled_time,

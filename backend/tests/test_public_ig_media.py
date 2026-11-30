@@ -26,16 +26,24 @@ async def test_public_ig_media_serves_versioned_jpeg_without_auth(
 ):
     monkeypatch.setattr(get_settings(), "MEDIA_PUBLIC_BASE_URL", "https://media.example.com")
     token = await _login(client, admin_password)
+    headers = {"Authorization": f"Bearer {token}"}
+    media_path = f"/api/v1/admin/jobs/{seed_published_job.id}/instagram/media"
+
+    assert (await client.get(media_path)).status_code == 401
+    assert (await client.get(media_path, headers=headers)).status_code == 404
 
     prepare = await client.post(
-        f"/api/v1/admin/jobs/{seed_published_job.id}/instagram/media/prepare",
-        headers={"Authorization": f"Bearer {token}"},
+        f"{media_path}/prepare",
+        headers=headers,
     )
     assert prepare.status_code == 200, prepare.text
     body = prepare.json()
     assert body["validation"]["valid"] is True
     version = body["version_hash"]
     assert len(version) == 16
+    stored = await client.get(media_path, headers=headers)
+    assert stored.status_code == 200
+    assert stored.json() == body
 
     resp = await client.get(f"/api/v1/public/ig-media/{seed_published_job.id}/{version}.jpg")
     assert resp.status_code == 200

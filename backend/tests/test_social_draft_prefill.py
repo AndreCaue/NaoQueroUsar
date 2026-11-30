@@ -40,8 +40,8 @@ async def test_manual_save_wins_when_prefill_inserts_first(committed_job, monkey
     observed_absence = asyncio.Event()
     prefill_committed = asyncio.Event()
 
-    async def pause_first_lookup(session, job_id, provider):
-        post = await real_lookup(session, job_id, provider)
+    async def pause_first_lookup(session, job_id, provider, *, for_update=False):
+        post = await real_lookup(session, job_id, provider, for_update=for_update)
         if not observed_absence.is_set():
             assert post is None
             observed_absence.set()

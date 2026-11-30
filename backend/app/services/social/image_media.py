@@ -152,6 +152,28 @@ async def _generate_asset_bytes(job: Job) -> bytes:
     return render_ig_card(job, font_regular_path=regular, font_bold_path=bold)
 
 
+async def get_stored_instagram_media(
+    session: AsyncSession, job: Job, settings: Settings,
+) -> InstagramMediaPrepareResponse | None:
+    """Describe the stored card for the current job version without preparing it."""
+    version_hash = compute_ig_card_hash(job)
+    asset = await social_media_crud.get_media_asset_by_job_version(
+        session, job_id=job.id, version_hash=version_hash, provider="instagram"
+    )
+    if asset is None:
+        return None
+
+    base_ok, base_code, base_msg = validate_media_public_base_url(settings)
+    return _response(
+        job_id=job.id,
+        version_hash=version_hash,
+        image_url=build_public_ig_media_url(settings, job.id, version_hash) if base_ok else None,
+        byte_size=asset.byte_size,
+        validation=_validation(True, None, MSG_READY) if base_ok else _validation(False, base_code, base_msg),
+        provenance=_provenance(version_hash),
+    )
+
+
 async def prepare_instagram_media(
     session: AsyncSession,
     job_id: uuid.UUID,
