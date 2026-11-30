@@ -646,9 +646,7 @@ async def test_approve_ig_dispatch_failure_does_not_block_fb_or_site(
 
 
 @pytest.mark.asyncio
-async def test_worker_response_includes_by_provider_breakdown(client, admin_password, monkeypatch):
-    token = await _login(client, admin_password)
-
+async def test_worker_reports_mixed_provider_outcomes(client, cron_secret_header, monkeypatch):
     async def fake_cycle(**kwargs):
         return {
             "claimed": 2, "processed": 2, "published": 1, "retried": 0,
@@ -662,10 +660,8 @@ async def test_worker_response_includes_by_provider_breakdown(client, admin_pass
     monkeypatch.setattr("app.api.v1.admin.run_social_publish_cycle", fake_cycle)
     resp = await client.post(
         "/api/v1/admin/social/worker",
-        headers={"X-Cron-Secret": "test-cron-secret"},
+        headers=cron_secret_header,
     )
-    if resp.status_code in (401, 403):
-        pytest.skip("cron secret not configured for test client")
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["published"] == 1

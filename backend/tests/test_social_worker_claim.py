@@ -4,8 +4,61 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from app.crud.social_posts import claim_for_publishing, list_due_for_claim
+from app.models.job import Job, JobStatus
 from app.models.social_post import SocialPost, SocialPostStatus
 from app.services.social.publish_pipeline import ClaimInterrupted, PublishClaim, process_claimed_post
+
+
+@pytest.mark.asyncio
+async def test_worker_limit_counts_only_authorized_posts(
+    db_session, seed_published_job, seed_connected_facebook_account, monkeypatch,
+):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.services.social import publish_pipeline as pipeline
+    from app.services.social.types import PublishResult
+
+    now = datetime.now(timezone.utc)
+    account = seed_connected_facebook_account
+    another_job = Job(
+        title="Outra vaga", company="Empresa", activities="Atuar",
+        city="São Paulo", contact_phone="+55 11 99999-1111", status=JobStatus.published,
+    )
+    db_session.add(another_job)
+    await db_session.flush()
+    stale = SocialPost(
+        job_id=seed_published_job.id, provider="facebook", text="Frozen",
+        status=SocialPostStatus.scheduled, scheduled_at=now - timedelta(minutes=5),
+        publish_enabled=True, consented_readiness_revision=uuid4(),
+    )
+    current = SocialPost(
+        job_id=another_job.id, provider="facebook", text="Authorized",
+        status=SocialPostStatus.scheduled, scheduled_at=now - timedelta(minutes=1),
+        publish_enabled=True, consented_readiness_revision=account.fb_readiness_revision,
+    )
+    db_session.add_all([stale, current])
+    await db_session.commit()
+    monkeypatch.setattr(pipeline, "async_session_factory", async_sessionmaker(
+        bind=db_session.bind, expire_on_commit=False, join_transaction_mode="create_savepoint",
+    ))
+    monkeypatch.setattr(pipeline, "decrypt_token", lambda *_: "mock-token")
+    messages = []
+
+    class StubPublisher:
+        async def publish(self, payload):
+            messages.append(payload.message)
+            return PublishResult(ok=True, external_post_id="facebook-post")
+
+    monkeypatch.setattr(pipeline, "FacebookPublisher", StubPublisher)
+    assert (await pipeline.run_social_publish_cycle(post_id=stale.id))["claimed"] == 0
+    result = await pipeline.run_social_publish_cycle(limit=1)
+    assert result["claimed"] == result["published"] == 1
+    assert (await pipeline.run_social_publish_cycle(post_id=current.id))["claimed"] == 0
+    assert messages == ["Authorized"]
+    await db_session.refresh(stale)
+    await db_session.refresh(current)
+    assert stale.status == SocialPostStatus.scheduled and stale.attempts == 0
+    assert current.status == SocialPostStatus.published and current.attempts == 1
 
 
 @pytest.mark.asyncio

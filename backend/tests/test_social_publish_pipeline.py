@@ -250,6 +250,9 @@ async def test_run_social_publish_cycle_recovers_post_claim_exception_without_le
         claimed_post.status = SocialPostStatus.publishing
         return "claimed"
 
+    async def fake_get_facebook_account(session, **kwargs):
+        return SimpleNamespace(id=uuid.uuid4(), page_id="page")
+
     async def fake_process_claimed_post(session, claimed_post, **kwargs):
         raise RuntimeError("boom after claim")
 
@@ -279,6 +282,7 @@ async def test_run_social_publish_cycle_recovers_post_claim_exception_without_le
     monkeypatch.setattr(pipeline, "async_session_factory", FakeSessionFactory())
     monkeypatch.setattr(pipeline, "list_due_for_claim", fake_list_due_for_claim)
     monkeypatch.setattr(pipeline, "claim_for_publishing", fake_claim_for_publishing)
+    monkeypatch.setattr(pipeline, "get_facebook_account", fake_get_facebook_account)
     monkeypatch.setattr(pipeline, "process_claimed_post", fake_process_claimed_post)
     monkeypatch.setattr(pipeline, "get_social_post_by_id", fake_get_social_post_by_id)
     monkeypatch.setattr(pipeline, "mark_failed", fake_mark_failed)

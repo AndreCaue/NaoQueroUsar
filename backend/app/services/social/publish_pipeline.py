@@ -84,6 +84,12 @@ class ClaimInterrupted(InstagramPublishInterrupted):
     pass
 
 
+def _claim_destination(account, provider):
+    if account is None:
+        return None
+    return account.id, account.page_id, account.ig_user_id if provider == "instagram" else None
+
+
 @dataclass
 class PublishClaim:
     post_id: uuid.UUID
@@ -93,7 +99,7 @@ class PublishClaim:
     attempt_id: uuid.UUID | None = None
     destination: tuple[uuid.UUID, str, str | None] | None = None
 
-    async def _lock_owned(self, session, post):
+    async def _lock_owned(self, session):
         with session.no_autoflush:
             row = (await session.execute(
                 select(SocialPost.status, SocialPost.updated_at, SocialPost.ig_attempt_id)
@@ -107,15 +113,12 @@ class PublishClaim:
     async def check(self, session, post, *, write=False, container_id=None):
         await lock_meta_readiness(session)
         account = await get_facebook_account(session, refresh=True)
-        await self._lock_owned(session, post)
+        await self._lock_owned(session)
         if container_id is not None:
             post.ig_container_id = container_id
         else:
             readiness = stored_provider_readiness(account, post.provider)
-            destination = (
-                (account.id, account.page_id, account.ig_user_id if post.provider == "instagram" else None)
-                if account is not None else None
-            )
+            destination = _claim_destination(account, post.provider)
             if (
                 readiness.readiness_revision != self.revision
                 or not has_publish_consent(post, readiness)
@@ -144,7 +147,7 @@ class PublishClaim:
         return account
 
     async def finish(self, session, post):
-        await self._lock_owned(session, post)
+        await self._lock_owned(session)
 
 
 def _now(now: datetime | None = None) -> datetime:
@@ -591,8 +594,8 @@ async def _ig_reconcile_before_publish(
                         final=True,
                         category=PublishFailureCategory.permanent,
                         ig_container_id=container_id,
-                        ig_reconciliation_required=False,
-                        ig_reconciliation_state="reconciled_failed",
+                        ig_reconciliation_required=True,
+                        ig_reconciliation_state="needs_reconciliation",
                         ig_last_reconciled_at=now,
                         ig_last_publish_error_code="ig_content_publishing_limit",
                     ), None
@@ -1266,6 +1269,12 @@ async def run_social_publish_cycle(
                             recover_before=recover_before,
                         )
                         found_due = bool(due)
+                        destination = (
+                            _claim_destination(
+                                await get_facebook_account(session, refresh=True), provider,
+                            )
+                            if due else None
+                        )
                         for post in due:
                             previous_status = post.status
                             if previous_status == SocialPostStatus.publishing:
@@ -1282,6 +1291,7 @@ async def run_social_publish_cycle(
                                 claimed_by_provider[provider].append(PublishClaim(
                                     post.id, post.consented_readiness_revision, post.updated_at,
                                     previous_status, post.ig_attempt_id,
+                                    destination,
                                 ))
                             elif claim_result == "noop":
                                 pcounts["idempotent"] += 1
