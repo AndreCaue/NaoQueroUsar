@@ -111,7 +111,7 @@ Plans:
 - [x] 36-03-PLAN.md — Expor prontidão e aplicar consentimento na aprovação
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 36-04-PLAN.md — Proteger processamento e permitir continuação manual
+- [x] 36-04-PLAN.md — Proteger processamento e permitir continuação manual
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 36-05-PLAN.md — Integrar prontidão e publicação manual na UI
@@ -162,5 +162,5 @@ Plans:
 | 33. v1.5 Verification & Traceability Reconciliation | v1.5 | 1/1 | Complete | 2026-11-27 |
 | 34. City Contract, Cleanup, and Compatibility | v1.6 | 4/4 | Complete   | 2026-11-29 |
 | 35. Salary Default Normalization | v1.6 | 1/1 | Complete | 2026-11-29 |
-| 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 3/5 | In Progress|  |
+| 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 4/5 | In Progress|  |
 | 37. Admin Navigation Polish and Regression Sweep | v1.6 | 0/TBD | Not started | - |
