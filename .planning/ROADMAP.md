@@ -102,7 +102,7 @@ Plans:
 **Plans**: 0/5 plans complete
 
 **Wave 1**
-- [ ] 36-01-PLAN.md — Persistir prontidão e autorização por plataforma
+- [x] 36-01-PLAN.md — Persistir prontidão e autorização por plataforma
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 36-02-PLAN.md — Garantir rascunhos determinísticos nos três gatilhos
@@ -162,5 +162,5 @@ Plans:
 | 33. v1.5 Verification & Traceability Reconciliation | v1.5 | 1/1 | Complete | 2026-11-27 |
 | 34. City Contract, Cleanup, and Compatibility | v1.6 | 4/4 | Complete   | 2026-11-29 |
 | 35. Salary Default Normalization | v1.6 | 1/1 | Complete | 2026-11-29 |
-| 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 0/TBD | Not started | - |
+| 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 1/5 | In Progress|  |
 | 37. Admin Navigation Polish and Regression Sweep | v1.6 | 0/TBD | Not started | - |
