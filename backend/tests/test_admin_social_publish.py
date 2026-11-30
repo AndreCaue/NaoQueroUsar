@@ -35,6 +35,18 @@ async def _seed_pending_job(db_session):
     return job
 
 
+async def _grant_publish_consent(session, account, *posts):
+    account.ig_user_id = "ig-123"
+    account.ig_readiness_state = "ready"
+    for post in posts:
+        post.publish_enabled = True
+        post.consented_readiness_revision = (
+            account.fb_readiness_revision if post.provider == "facebook"
+            else account.ig_readiness_revision
+        )
+    await session.flush()
+
+
 @pytest.mark.asyncio
 async def test_scaffold_phase17():
     assert True
@@ -42,7 +54,7 @@ async def test_scaffold_phase17():
 
 @pytest.mark.asyncio
 async def test_approve_enqueues_immediate_dispatch_for_due_registered_post(
-    client, db_session, admin_password, monkeypatch
+    client, db_session, admin_password, monkeypatch, seed_connected_facebook_account
 ):
     token = await _login(client, admin_password)
     job = await _seed_pending_job(db_session)
@@ -54,7 +66,7 @@ async def test_approve_enqueues_immediate_dispatch_for_due_registered_post(
         scheduled_at=None,  # publish_now => aprovado agenda para agora
     )
     db_session.add(post)
-    await db_session.flush()
+    await _grant_publish_consent(db_session, seed_connected_facebook_account, post)
 
     calls = []
     original_add_task = BackgroundTasks.add_task
@@ -104,7 +116,34 @@ async def test_approve_without_draft_does_not_enqueue_dispatch(client, db_sessio
 
 
 @pytest.mark.asyncio
-async def test_approve_remains_site_first_even_if_dispatch_enqueue_fails(client, db_session, admin_password, monkeypatch):
+async def test_approve_skips_invalid_ig_when_consent_revision_is_stale(
+    client, db_session, admin_password, monkeypatch, seed_connected_facebook_account,
+):
+    token = await _login(client, admin_password)
+    job = await _seed_pending_job(db_session)
+    fb = SocialPost(job_id=job.id, provider="facebook", text="Texto FB")
+    ig = SocialPost(job_id=job.id, provider="instagram", text="A" * 2201)
+    db_session.add_all([fb, ig])
+    account = seed_connected_facebook_account
+    await _grant_publish_consent(db_session, account, fb, ig)
+    account.ig_readiness_revision = uuid.uuid4()
+    await db_session.flush()
+
+    dispatched = []
+    monkeypatch.setattr(BackgroundTasks, "add_task", lambda self, _, post_id: dispatched.append(post_id))
+    result = await client.patch(
+        f"/api/v1/admin/jobs/{job.id}/approve",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["job"]["status"] == "published"
+    assert result.json()["social"]["status"] == "registered"
+    assert dispatched == [fb.id]
+    assert ig.status == SocialPostStatus.draft
+
+
+@pytest.mark.asyncio
+async def test_approve_remains_site_first_even_if_dispatch_enqueue_fails(client, db_session, admin_password, monkeypatch, seed_connected_facebook_account):
     token = await _login(client, admin_password)
     job = await _seed_pending_job(db_session)
     post = SocialPost(
@@ -115,7 +154,7 @@ async def test_approve_remains_site_first_even_if_dispatch_enqueue_fails(client,
         scheduled_at=None,
     )
     db_session.add(post)
-    await db_session.flush()
+    await _grant_publish_consent(db_session, seed_connected_facebook_account, post)
 
     def boom(self, func, *args, **kwargs):
         raise RuntimeError("dispatch fail")
@@ -141,7 +180,7 @@ async def test_approve_remains_site_first_even_if_dispatch_enqueue_fails(client,
 
 @pytest.mark.asyncio
 async def test_approve_dispatches_fb_and_ig_independently(
-    client, db_session, admin_password, monkeypatch
+    client, db_session, admin_password, monkeypatch, seed_connected_facebook_account
 ):
     token = await _login(client, admin_password)
     job = await _seed_pending_job(db_session)
@@ -161,7 +200,7 @@ async def test_approve_dispatches_fb_and_ig_independently(
         publish_enabled=True,
     )
     db_session.add_all([fb, ig])
-    await db_session.flush()
+    await _grant_publish_consent(db_session, seed_connected_facebook_account, fb, ig)
 
     calls = []
     original_add_task = BackgroundTasks.add_task
@@ -196,7 +235,7 @@ async def test_approve_dispatches_fb_and_ig_independently(
 
 @pytest.mark.asyncio
 async def test_approve_ig_dispatch_failure_does_not_block_fb(
-    client, db_session, admin_password, monkeypatch
+    client, db_session, admin_password, monkeypatch, seed_connected_facebook_account
 ):
     token = await _login(client, admin_password)
     job = await _seed_pending_job(db_session)
@@ -212,7 +251,7 @@ async def test_approve_ig_dispatch_failure_does_not_block_fb(
         publish_enabled=True,
     )
     db_session.add_all([fb, ig])
-    await db_session.flush()
+    await _grant_publish_consent(db_session, seed_connected_facebook_account, fb, ig)
 
     calls = []
     original_add_task = BackgroundTasks.add_task
@@ -409,7 +448,7 @@ async def test_admin_social_posts_provider_filter_and_logs_safe(client, db_sessi
 
 @pytest.mark.asyncio
 async def test_approve_dispatches_fb_and_ig_independently_publ01(
-    client, db_session, admin_password, monkeypatch
+    client, db_session, admin_password, monkeypatch, seed_connected_facebook_account
 ):
     token = await _login(client, admin_password)
     job = await _seed_pending_job(db_session)
@@ -429,7 +468,7 @@ async def test_approve_dispatches_fb_and_ig_independently_publ01(
         publish_enabled=True,
     )
     db_session.add_all([fb, ig])
-    await db_session.flush()
+    await _grant_publish_consent(db_session, seed_connected_facebook_account, fb, ig)
 
     calls = []
     original_add_task = BackgroundTasks.add_task
@@ -464,7 +503,7 @@ async def test_approve_dispatches_fb_and_ig_independently_publ01(
 
 @pytest.mark.asyncio
 async def test_approve_ig_dispatch_failure_does_not_block_fb_or_site(
-    client, db_session, admin_password, monkeypatch
+    client, db_session, admin_password, monkeypatch, seed_connected_facebook_account
 ):
     token = await _login(client, admin_password)
     job = await _seed_pending_job(db_session)
@@ -475,7 +514,7 @@ async def test_approve_ig_dispatch_failure_does_not_block_fb_or_site(
         job_id=job.id, provider="instagram", text="IG", status=SocialPostStatus.draft, scheduled_at=None, publish_enabled=True
     )
     db_session.add_all([fb, ig])
-    await db_session.flush()
+    await _grant_publish_consent(db_session, seed_connected_facebook_account, fb, ig)
 
     original_add_task = BackgroundTasks.add_task
     calls = []

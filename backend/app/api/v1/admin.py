@@ -24,7 +24,7 @@ from app.crud.social_posts import (
     upsert_draft,
 )
 from app.deps import get_session, require_admin, require_cron_secret
-from app.models.job import JobStatus
+from app.models.job import Job, JobStatus
 from app.models.social_post import SocialPostStatus
 from app.schemas.job import JobAdmin, JobAdminListResponse, JobApproveResponse, JobUpdate
 from app.schemas.social_media import InstagramMediaPrepareResponse
@@ -45,7 +45,7 @@ from app.schemas.social_posts import (
 )
 from app.services.cities import resolve_city
 from app.services.social.draft_prefill import ensure_social_drafts, read_social_prefill_failures
-from app.services.social.image_media import prepare_instagram_media
+from app.services.social.image_media import compute_ig_card_hash, prepare_instagram_media
 from app.services.social.post_generation import (
     ACTIONABLE_SITE_URL_ERROR,
     SocialPostLinkError,
@@ -163,6 +163,20 @@ async def prepare_job_instagram_media(
 # ---------------------------------------------------------------------------
 
 
+def _blocked_approval(ready: bool) -> SocialApproveOutcome:
+    if ready:
+        return SocialApproveOutcome(
+            status="skipped",
+            code="no_publish_consent",
+            message="Revise e habilite a publicação social para esta vaga.",
+        )
+    return SocialApproveOutcome(
+        status="skipped",
+        code="integration_unavailable",
+        message="A integração social está indisponível.",
+    )
+
+
 @router.patch("/jobs/{job_id}/approve", response_model=JobApproveResponse)
 async def approve(
     job_id: uuid.UUID,
@@ -182,12 +196,27 @@ async def approve(
             detail="Vaga não está na fila de revisão",
         )
 
-    fb_post = await get_by_job_provider(session, job_id, provider="facebook")
-    ig_post = await get_by_job_provider(session, job_id, provider="instagram")
-    fb_post_id = fb_post.id if fb_post is not None else None
-    ig_post_id = ig_post.id if ig_post is not None else None
-    if ig_post is not None and bool(getattr(ig_post, "publish_enabled", True)):
-        ig_caption = (ig_post.text or "").strip()
+    account = await get_facebook_account(session, refresh=True)
+    candidates = {}
+    social_outcome = SocialApproveOutcome(
+        status="skipped", code="no_draft", message="Nenhum rascunho social salvo"
+    )
+    for provider in ("facebook", "instagram"):
+        post = await get_by_job_provider(session, job_id, provider=provider)
+        if post is None:
+            continue
+        readiness = stored_provider_readiness(account, provider)
+        if post.status not in (SocialPostStatus.draft, SocialPostStatus.scheduled):
+            continue
+        if not has_publish_consent(post, readiness):
+            if social_outcome.code == "no_draft" or provider == "facebook":
+                social_outcome = _blocked_approval(readiness.ready)
+            continue
+        candidates[provider] = (post.id, readiness.readiness_revision, post.text)
+
+    ig_media_version = None
+    if "instagram" in candidates:
+        ig_caption = candidates["instagram"][2].strip()
         if len(ig_caption) > IG_CAPTION_MAX_CHARS:
             raise HTTPException(
                 status_code=422,
@@ -196,131 +225,77 @@ async def approve(
                     "Corrija ou desative a publicação no Instagram desta vaga para aprovar."
                 ),
             )
-        ig_media = await prepare_instagram_media(session, job_id, settings=settings)
-        if not ig_media.validation.valid:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    "A imagem do Instagram é inválida ou não está disponível. "
-                    "Corrija ou desative a publicação no Instagram desta vaga para aprovar. "
-                    "O Facebook e o site não são bloqueados."
-                ),
-            )
 
     # Site-first: sucesso da vaga independe do registro/dispatch social.
     await approve_job(session, job)
+    if "instagram" in candidates:
+        try:
+            ig_media_version = compute_ig_card_hash(job)
+            ig_media = await prepare_instagram_media(session, job_id, settings=settings)
+            if not ig_media.validation.valid:
+                raise HTTPException(status_code=422, detail=IG_IMAGE_INVALID_DETAIL)
+        except Exception:
+            await session.rollback()
+            raise
     await session.commit()
     await session.refresh(job)
 
     # Guarda os dados antes do processamento social, que pode executar rollback.
     job_response = JobAdmin.model_validate(job)
 
-    social_outcome = SocialApproveOutcome(
-        status="skipped",
-        code="no_draft",
-        message="Nenhum rascunho social salvo",
-    )
     dispatch_post_ids: list[uuid.UUID] = []
-
-    try:
-        draft = await get_by_job_provider(
-            session,
-            job_id,
-            provider="facebook",
-        )
-
-        if draft is None or draft.id != fb_post_id:
-            social_outcome = SocialApproveOutcome(
-                status="skipped",
-                code="no_draft",
-                message="Nenhum rascunho social salvo",
-            )
-
-        elif draft.status == SocialPostStatus.scheduled:
-            social_outcome = SocialApproveOutcome(
-                status="registered",
-                code=None,
-                message=None,
-            )
-            if draft.scheduled_at is not None and draft.scheduled_at <= now_utc():
-                dispatch_post_ids.append(draft.id)
-
-        elif draft.status == SocialPostStatus.draft:
-            final_scheduled_at = (
-                draft.scheduled_at
-                if draft.scheduled_at is not None
-                else now_utc()
-            )
-
-            await mark_scheduled(
-                session,
-                draft,
-                text=draft.text,
-                scheduled_at=final_scheduled_at,
-            )
-            await session.commit()
-
-            social_outcome = SocialApproveOutcome(
-                status="registered",
-                code=None,
-                message=None,
-            )
-
-            if final_scheduled_at <= now_utc():
-                dispatch_post_ids.append(draft.id)
-
-        else:
-            social_outcome = SocialApproveOutcome(
-                status="warning",
-                code="social_registration_failed",
-                message="Não foi possível registrar o post social agora",
-            )
-
-    except Exception:
+    for provider, (expected_id, expected_revision, expected_text) in candidates.items():
         try:
-            await session.rollback()
-        except Exception:
-            pass
-
-        social_outcome = SocialApproveOutcome(
-            status="warning",
-            code="social_registration_failed",
-            message="Não foi possível registrar o post social agora",
-        )
-
-    # IG independent dispatch (D-06, PUBL-01): never affects FB/site outcome.
-    try:
-        ig_draft = await get_by_job_provider(
-            session,
-            job_id,
-            provider="instagram",
-        )
-        if ig_draft is not None and ig_draft.id == ig_post_id:
-            if ig_draft.status == SocialPostStatus.scheduled:
-                if ig_draft.scheduled_at is not None and ig_draft.scheduled_at <= now_utc():
-                    dispatch_post_ids.append(ig_draft.id)
-            elif ig_draft.status == SocialPostStatus.draft and bool(
-                getattr(ig_draft, "publish_enabled", True)
+            await lock_meta_readiness(session)
+            account = await get_facebook_account(session, refresh=True)
+            readiness = stored_provider_readiness(account, provider)
+            current_job = (
+                await session.get(Job, job_id, populate_existing=True, with_for_update=True)
+                if provider == "instagram"
+                else None
+            )
+            post = await get_by_job_provider(session, job_id, provider, for_update=True)
+            if (
+                post is None
+                or post.id != expected_id
+                or post.status not in (SocialPostStatus.draft, SocialPostStatus.scheduled)
+                or readiness.readiness_revision != expected_revision
+                or not has_publish_consent(post, readiness)
             ):
-                final_ig_scheduled_at = (
-                    ig_draft.scheduled_at
-                    if ig_draft.scheduled_at is not None
-                    else now_utc()
-                )
-                await mark_scheduled(
-                    session,
-                    ig_draft,
-                    text=ig_draft.text,
-                    scheduled_at=final_ig_scheduled_at,
-                )
-                await session.commit()
-                if final_ig_scheduled_at <= now_utc():
-                    dispatch_post_ids.append(ig_draft.id)
-    except Exception:
-        try:
-            await session.rollback()
+                await session.rollback()
+                if social_outcome.status != "registered":
+                    social_outcome = _blocked_approval(readiness.ready)
+                continue
+            if provider == "instagram":
+                if (
+                    current_job is None
+                    or post.text != expected_text
+                    or compute_ig_card_hash(current_job) != ig_media_version
+                ):
+                    await session.rollback()
+                    if social_outcome.status != "registered":
+                        social_outcome = SocialApproveOutcome(
+                            status="skipped",
+                            code="draft_changed",
+                            message="O rascunho do Instagram mudou. Revise-o para publicar.",
+                        )
+                    continue
+            scheduled_at = post.scheduled_at
+            if post.status == SocialPostStatus.draft:
+                scheduled_at = scheduled_at or now_utc()
+                await mark_scheduled(session, post, text=post.text, scheduled_at=scheduled_at)
+            await session.commit()
+            social_outcome = SocialApproveOutcome(status="registered")
+            if scheduled_at is not None and scheduled_at <= now_utc():
+                dispatch_post_ids.append(expected_id)
         except Exception:
-            pass
+            await session.rollback()
+            if social_outcome.status != "registered":
+                social_outcome = SocialApproveOutcome(
+                    status="warning",
+                    code="social_registration_failed",
+                    message="Não foi possível registrar o post social agora",
+                )
 
     for dispatch_post_id in dispatch_post_ids:
         try:
