@@ -328,7 +328,6 @@ export function EditJobDialog({
   const [socialAction, setSocialAction] = useState<SocialAction>(null);
   const [socialLoadError, setSocialLoadError] = useState<string | null>(null);
   const [socialActionError, setSocialActionError] = useState<string | null>(null);
-  const [socialFallbackWarning, setSocialFallbackWarning] = useState(false);
   const [socialSaved, setSocialSaved] = useState(false);
   const [showRegenConfirm, setShowRegenConfirm] = useState(false);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
@@ -404,7 +403,6 @@ export function EditJobDialog({
     setSocialAction(null);
     setSocialLoadError(null);
     setSocialActionError(null);
-    setSocialFallbackWarning(false);
     setSocialSaved(false);
     setShowRegenConfirm(false);
     setScheduleError(null);
@@ -430,7 +428,6 @@ export function EditJobDialog({
     setSocialDate(mode === "schedule" ? brt.date : "");
     setSocialTime(mode === "schedule" ? brt.time : "");
     setSocialSaved(Boolean(draft.saved));
-    setSocialFallbackWarning(false);
     setSocialActionError(null);
     setScheduleError(null);
     setLastSavedSnapshot({
@@ -905,13 +902,9 @@ export function EditJobDialog({
     if (!socialOnly && !validateSchedule()) return;
     setSocialAction("generate");
     setSocialActionError(null);
-    setSocialFallbackWarning(false);
     try {
       const draft = await generateSocialDraft(token, job.id, buildSocialPayload());
       applyDraft(draft);
-      if (draft.origin === "template_fallback") {
-        setSocialFallbackWarning(true);
-      }
       setSocialSaved(Boolean(draft.saved));
     } catch (err) {
       const raw = err instanceof ApiError ? err.message : "Não foi possível gerar o rascunho.";
@@ -1093,7 +1086,7 @@ export function EditJobDialog({
     socialDraft?.origin === "llm"
       ? "Gerado por IA"
       : socialDraft?.origin === "template_fallback"
-        ? "Modelo padrão (fallback)"
+        ? "Modelo padrão"
         : null;
 
   const controlsDisabled = frozen || busy || saving || Boolean(changingConsent.facebook);
@@ -1380,7 +1373,9 @@ export function EditJobDialog({
                       socialStatus.status !== "scheduled" &&
                       socialStatus.status === "draft" ? (
                         <p className="text-[14px] text-fg-muted">
-                          Rascunho salvo. Aprove a vaga para agendar ou publicar.
+                          {socialOnly
+                            ? "Rascunho salvo. Revise e habilite a publicação para enviar ou agendar."
+                            : "Rascunho salvo. Aprove a vaga para agendar ou publicar."}
                         </p>
                       ) : null}
 
@@ -1466,9 +1461,9 @@ export function EditJobDialog({
                       ) : null}
                     </div>
 
-                    {socialFallbackWarning || socialDraft?.origin === "template_fallback" ? (
+                    {socialDraft?.origin === "template_fallback" && socialDraft.warning ? (
                       <p className="rounded-lg border border-accent bg-[rgba(139,92,246,0.12)] p-3 text-[14px] text-fg">
-                        Não foi possível gerar com IA. Usamos um modelo padrão — revise o texto antes de aprovar.
+                        Não foi possível gerar com IA. Usamos um modelo padrão. Revise o texto antes de publicar.
                       </p>
                     ) : null}
 
@@ -1768,7 +1763,9 @@ export function EditJobDialog({
                           igStatus.status !== "scheduled" &&
                           igStatus.status === "draft" ? (
                             <p className="text-[14px] text-fg-muted">
-                              Rascunho salvo. Aprove a vaga para agendar ou publicar.
+                              {socialOnly
+                                ? "Rascunho salvo. Revise e habilite a publicação para enviar ou agendar."
+                                : "Rascunho salvo. Aprove a vaga para agendar ou publicar."}
                             </p>
                           ) : null}
 
