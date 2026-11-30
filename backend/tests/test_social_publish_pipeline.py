@@ -597,3 +597,92 @@ async def test_pipeline_ig_reconciliation_published_marks_post_published(monkeyp
     assert post.status == SocialPostStatus.published
     assert post.external_post_id == "media-1"
     assert post.ig_reconciliation_required is False
+
+
+@pytest.mark.asyncio
+async def test_ig_reconciliation_rechecks_claim_between_container_polls(monkeypatch):
+    from app.services.social import publish_pipeline as pipeline
+
+    ig_calls = []
+    post = SimpleNamespace(ig_container_id="original-container")
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+    class Claim:
+        async def check(self, session, checked_post):
+            assert checked_post is post
+            if ig_calls:
+                raise pipeline.ClaimInterrupted
+
+    async def fetch_status(client, *, container_id, **kwargs):
+        ig_calls.append(container_id)
+        return {"kind": "ok", "status": "IN_PROGRESS"}
+
+    async def no_delay(seconds):
+        pass
+
+    monkeypatch.setattr(pipeline.httpx, "AsyncClient", lambda **kwargs: Client())
+    monkeypatch.setattr(pipeline, "_ig_fetch_status", fetch_status)
+    monkeypatch.setattr(pipeline.asyncio, "sleep", no_delay)
+    with pytest.raises(pipeline.ClaimInterrupted):
+        await pipeline._ig_reconcile_before_publish(
+            object(), post, settings=SimpleNamespace(), account=object(),
+            plain_token="test-token", attempt_number=1, now=datetime.now(timezone.utc),
+            claim=Claim(),
+        )
+    assert ig_calls == ["original-container"]
+
+
+@pytest.mark.asyncio
+async def test_ig_reconciliation_preserves_confirmed_publish_after_revocation(monkeypatch):
+    from app.services.social import publish_pipeline as pipeline
+
+    post = SimpleNamespace(ig_container_id="original-container")
+    calls = []
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+    class Claim:
+        async def check(self, session, checked_post, *, write=False, optional_read=False):
+            assert checked_post is post
+            calls.append(("guard", write, optional_read))
+            return None if optional_read else object()
+
+    async def fetch_status(*args, **kwargs):
+        calls.append("status")
+        return {"kind": "ok", "status": "FINISHED"}
+
+    async def publish(*args, **kwargs):
+        calls.append("publish")
+        return pipeline.PublishResult(ok=True, external_post_id="confirmed-media")
+
+    async def finalize(session, finalized, **kwargs):
+        assert finalized is post
+        assert kwargs["external_post_id"] == "confirmed-media"
+        assert kwargs["ig_permalink"] is None
+        return "published"
+
+    monkeypatch.setattr(pipeline.httpx, "AsyncClient", lambda **kwargs: Client())
+    monkeypatch.setattr(pipeline, "_ig_fetch_status", fetch_status)
+    monkeypatch.setattr(pipeline, "_ig_publish_container", publish)
+    monkeypatch.setattr(pipeline, "_finalize_published", finalize)
+    outcome, _ = await pipeline._ig_reconcile_before_publish(
+        object(), post, settings=SimpleNamespace(), account=SimpleNamespace(ig_user_id="old-account"),
+        plain_token="test-token", attempt_number=1, now=datetime.now(timezone.utc),
+        claim=Claim(),
+    )
+    assert outcome == "published"
+    assert calls == [
+        ("guard", False, False), "status", ("guard", True, False),
+        "publish", ("guard", False, True),
+    ]

@@ -110,7 +110,7 @@ class PublishClaim:
             await session.rollback()
             raise ClaimInterrupted
 
-    async def check(self, session, post, *, write=False, container_id=None):
+    async def check(self, session, post, *, write=False, container_id=None, optional_read=False):
         await lock_meta_readiness(session)
         account = await get_facebook_account(session, refresh=True)
         await self._lock_owned(session)
@@ -125,6 +125,9 @@ class PublishClaim:
                 or ig_destination_blocked(post, account)
                 or (self.destination is not None and self.destination != destination)
             ):
+                if optional_read:
+                    await session.commit()
+                    return None
                 post.status = self.previous_status
                 if ig_needs_reconciliation(post):
                     post.status = SocialPostStatus.failed
@@ -503,7 +506,8 @@ async def _ig_reconcile_before_publish(
         for media_id in [external_id, ig_media_id]:
             if not media_id:
                 continue
-            permalink = await _ig_fetch_media_permalink(client, base=base, media_id=media_id, access_token=plain_token)
+            if claim is not None:
+                await claim.check(session, post)
             # If we can fetch media object, treat as published/reconciled
             try:
                 resp = await client.get(f"{base}/{media_id}", params={"fields": "id,permalink", "access_token": plain_token})
@@ -512,7 +516,7 @@ async def _ig_reconcile_before_publish(
                 resp = None
                 body = None
             if resp is not None and resp.status_code < 400 and isinstance(body, dict) and body.get("id"):
-                permalink = str(body.get("permalink") or permalink or "") or None
+                permalink = _safe_text(body.get("permalink"), 500)
                 post.ig_last_reconciled_at = now
                 return await _finalize_published(
                     session,
@@ -569,6 +573,8 @@ async def _ig_reconcile_before_publish(
                     ig_last_reconciled_at=now,
                 ), None
             attempts += 1
+            if claim is not None:
+                await claim.check(session, post)
             info = await _ig_fetch_status(client, base=base, container_id=container_id, access_token=plain_token)
             if info["kind"] == "ok":
                 status = str(info.get("status") or "").upper().strip() or "IN_PROGRESS"
@@ -616,7 +622,11 @@ async def _ig_reconcile_before_publish(
                 )
                 if publish_result.ok and publish_result.external_post_id:
                     permalink = publish_result.permalink
-                    if not permalink:
+                    # The publish response already confirmed success. If consent changed
+                    # during the request, save the result and skip the optional lookup.
+                    if not permalink and (
+                        claim is None or await claim.check(session, post, optional_read=True) is not None
+                    ):
                         permalink = await _ig_fetch_media_permalink(
                             client, base=base, media_id=publish_result.external_post_id, access_token=plain_token
                         )
@@ -677,7 +687,9 @@ async def _ig_reconcile_before_publish(
             if status == "PUBLISHED":
                 media_id = ig_media_id or external_id
                 permalink = None
-                if media_id:
+                if media_id and (
+                    claim is None or await claim.check(session, post, optional_read=True) is not None
+                ):
                     permalink = await _ig_fetch_media_permalink(client, base=base, media_id=media_id, access_token=plain_token)
                 post.ig_last_reconciled_at = now
                 if media_id:
