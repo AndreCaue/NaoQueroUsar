@@ -103,6 +103,9 @@ def _is_transient_status(status_code: int) -> bool:
 class InstagramPublisher(SocialPublisher):
     """Publisher Instagram via Graph API (2-step: container + publish)."""
 
+    before_write = None
+    after_container_created = None
+
     async def publish(self, post: SocialPostPayload | object | None = None) -> PublishResult:
         if not isinstance(post, SocialPostPayload):
             return PublishResult(
@@ -141,6 +144,8 @@ class InstagramPublisher(SocialPublisher):
         try:
             async with httpx.AsyncClient(timeout=http_timeout) as client:
                 # Step 1: create container
+                if self.before_write is not None:
+                    await self.before_write()
                 try:
                     create_resp = await client.post(
                         f"{base}/{ig_user_id}/media",
@@ -161,9 +166,10 @@ class InstagramPublisher(SocialPublisher):
                 except httpx.RequestError:
                     return PublishResult(
                         ok=False,
-                        category=PublishFailureCategory.transient,
-                        error_message=_TRANSIENT_ERROR,
+                        category=PublishFailureCategory.ambiguous,
+                        error_message=_AMBIGUOUS_ERROR,
                         container_id=container_id,
+                        error_code="ig_container_request_ambiguous",
                     )
 
                 create_body = _safe_json(create_resp)
@@ -173,12 +179,15 @@ class InstagramPublisher(SocialPublisher):
 
                 if create_resp.status_code < 400 and isinstance(create_body, dict) and create_body.get("id"):
                     container_id = str(create_body["id"])
+                    if self.after_container_created is not None:
+                        await self.after_container_created(container_id)
                 elif _is_transient_status(create_resp.status_code):
                     return PublishResult(
                         ok=False,
-                        category=PublishFailureCategory.transient,
-                        error_message=_TRANSIENT_ERROR,
+                        category=PublishFailureCategory.ambiguous,
+                        error_message=_AMBIGUOUS_ERROR,
                         container_id=container_id,
+                        error_code="ig_container_http_ambiguous",
                     )
                 elif create_resp.status_code >= 400:
                     return PublishResult(
@@ -221,9 +230,10 @@ class InstagramPublisher(SocialPublisher):
                 if status_code["kind"] == "transient":
                     return PublishResult(
                         ok=False,
-                        category=PublishFailureCategory.transient,
-                        error_message=_TRANSIENT_ERROR,
+                        category=PublishFailureCategory.ambiguous,
+                        error_message=_AMBIGUOUS_ERROR,
                         container_id=container_id,
+                        error_code="ig_status_ambiguous",
                     )
                 if status_code["kind"] == "error":
                     return PublishResult(
@@ -233,7 +243,12 @@ class InstagramPublisher(SocialPublisher):
                         container_id=container_id,
                         error_code=status_code.get("error_code"),
                     )
-                # FINISHED
+                if status_code.get("status") == "PUBLISHED":
+                    return PublishResult(
+                        ok=False, category=PublishFailureCategory.ambiguous,
+                        error_message=_AMBIGUOUS_ERROR, container_id=container_id,
+                        error_code="ig_container_already_published",
+                    )
 
                 if _budget_exceeded():
                     return PublishResult(
@@ -245,6 +260,8 @@ class InstagramPublisher(SocialPublisher):
                     )
 
                 # Step 2: publish container
+                if self.before_write is not None:
+                    await self.before_write()
                 try:
                     publish_resp = await client.post(
                         f"{base}/{ig_user_id}/media_publish",
@@ -317,6 +334,8 @@ class InstagramPublisher(SocialPublisher):
                     published_media_id=published_media_id,
                     permalink=permalink,
                 )
+        except InstagramPublishInterrupted:
+            raise
         except Exception:
             # Any unexpected failure after critical step is ambiguous if container exists.
             if container_id:
@@ -421,3 +440,7 @@ def _safe_json(response: httpx.Response) -> Any:
         return response.json()
     except ValueError:
         return None
+
+
+class InstagramPublishInterrupted(Exception):
+    """Publication guard interrupted the local execution before a Graph write."""

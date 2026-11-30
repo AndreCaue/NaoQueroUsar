@@ -44,6 +44,8 @@ async def test_retry_eligible_failed_uses_pipeline(
         provider="facebook",
         text="Texto",
         status=SocialPostStatus.failed,
+        publish_enabled=True,
+        consented_readiness_revision=seed_connected_facebook_account.fb_readiness_revision,
         attempts=1,
         last_error="Falha",
         external_post_id=None,

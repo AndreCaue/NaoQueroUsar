@@ -15,6 +15,7 @@ import asyncio
 import logging
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -22,10 +23,14 @@ import httpx
 from sqlalchemy import select
 
 from app.core.config import Settings, get_settings
-from app.crud.social_accounts import get_active_connected_facebook_account, get_facebook_account
+from app.crud.social_accounts import (
+    get_active_connected_facebook_account, get_facebook_account, lock_meta_readiness,
+)
 from app.crud.social_posts import (
     claim_for_publishing,
     get_social_post_by_id,
+    ig_destination_blocked,
+    ig_needs_reconciliation,
     list_due_for_claim,
     mark_failed,
     mark_published,
@@ -38,8 +43,9 @@ from app.models.social_post_log import SocialPostLog
 from app.services.social.crypto import SocialTokenDecryptError, decrypt_token
 from app.services.social.facebook import FacebookPublisher
 from app.services.social.image_media import prepare_instagram_media, validate_media_public_base_url
-from app.services.social.instagram import InstagramPublisher
+from app.services.social.instagram import InstagramPublisher, InstagramPublishInterrupted
 from app.services.social.post_generation import SocialPostLinkError, build_public_job_link
+from app.services.social.readiness import has_publish_consent, stored_provider_readiness
 from app.services.social.types import PublishFailureCategory, PublishResult, SocialPostPayload
 
 logger = logging.getLogger(__name__)
@@ -72,6 +78,73 @@ MSG_IG_CONTENT_LIMIT = (
     "O limite diário de publicação do Instagram foi atingido. "
     "Aguarde a janela da plataforma antes de tentar novamente."
 )
+
+
+class ClaimInterrupted(InstagramPublishInterrupted):
+    pass
+
+
+@dataclass
+class PublishClaim:
+    post_id: uuid.UUID
+    revision: uuid.UUID
+    lease: datetime
+    previous_status: SocialPostStatus
+    attempt_id: uuid.UUID | None = None
+    destination: tuple[uuid.UUID, str, str | None] | None = None
+
+    async def _lock_owned(self, session, post):
+        with session.no_autoflush:
+            row = (await session.execute(
+                select(SocialPost.status, SocialPost.updated_at, SocialPost.ig_attempt_id)
+                .where(SocialPost.id == self.post_id)
+                .with_for_update()
+            )).one_or_none()
+        if row != (SocialPostStatus.publishing, self.lease, self.attempt_id):
+            await session.rollback()
+            raise ClaimInterrupted
+
+    async def check(self, session, post, *, write=False, container_id=None):
+        await lock_meta_readiness(session)
+        account = await get_facebook_account(session, refresh=True)
+        await self._lock_owned(session, post)
+        if container_id is not None:
+            post.ig_container_id = container_id
+        else:
+            readiness = stored_provider_readiness(account, post.provider)
+            destination = (
+                (account.id, account.page_id, account.ig_user_id if post.provider == "instagram" else None)
+                if account is not None else None
+            )
+            if (
+                readiness.readiness_revision != self.revision
+                or not has_publish_consent(post, readiness)
+                or ig_destination_blocked(post, account)
+                or (self.destination is not None and self.destination != destination)
+            ):
+                post.status = self.previous_status
+                if ig_needs_reconciliation(post):
+                    post.status = SocialPostStatus.failed
+                    post.next_retry_at = None
+                    post.ig_reconciliation_required = True
+                    post.ig_reconciliation_state = "needs_reconciliation"
+                await session.commit()
+                raise ClaimInterrupted
+            self.destination = destination
+            if write and post.provider == "instagram":
+                assert account is not None
+                if not ig_needs_reconciliation(post):
+                    post.ig_attempt_page_id = account.page_id
+                    post.ig_attempt_user_id = account.ig_user_id
+                    post.ig_container_id = None
+                post.ig_attempt_in_flight = True
+                self.attempt_id = post.ig_attempt_id
+        self.lease = post.updated_at = _now()
+        await session.commit()
+        return account
+
+    async def finish(self, session, post):
+        await self._lock_owned(session, post)
 
 
 def _now(now: datetime | None = None) -> datetime:
@@ -185,7 +258,12 @@ async def _finalize_failed(
     ig_reconciliation_state: str | None = None,
     ig_last_reconciled_at: datetime | None = None,
     ig_last_publish_error_code: str | None = None,
+    claim: PublishClaim | None = None,
 ) -> str:
+    if claim is not None:
+        await claim.finish(session, post)
+    if post.provider == "instagram" and ig_reconciliation_required is False:
+        post.ig_attempt_in_flight = False
     post.attempts = attempt_number
     if ig_container_id is not None or hasattr(post, "ig_container_id"):
         if ig_container_id is not None:
@@ -237,7 +315,12 @@ async def _finalize_published(
     ig_media_id: str | None = None,
     ig_permalink: str | None = None,
     ig_last_reconciled_at: datetime | None = None,
+    claim: PublishClaim | None = None,
 ) -> str:
+    if claim is not None:
+        await claim.finish(session, post)
+    if post.provider == "instagram":
+        post.ig_attempt_in_flight = False
     post.attempts = attempt_number
     if ig_container_id is not None:
         post.ig_container_id = ig_container_id
@@ -391,16 +474,19 @@ async def _ig_reconcile_before_publish(
     plain_token: str,
     attempt_number: int,
     now: datetime,
+    claim: PublishClaim | None = None,
 ) -> tuple[str | None, PublishResult | None]:
     """Returns (pipeline_outcome, None) if reconciliation finalized, else (None, None) to continue."""
     container_id = str(getattr(post, "ig_container_id", "") or "").strip() or None
     ig_media_id = str(getattr(post, "ig_media_id", "") or "").strip() or None
     external_id = str(getattr(post, "external_post_id", "") or "").strip() or None
     if not container_id and not ig_media_id and not external_id:
-        # No known IDs to reconcile - allow normal flow (no blind new container concern here)
-        post.ig_reconciliation_required = False
-        post.ig_reconciliation_state = None
-        return None, None
+        return await _finalize_failed(
+            session, post, attempt_number=attempt_number, safe_msg=MSG_IG_AMBIGUOUS,
+            result="ambiguous", summary="ig_reconciliation_no_ids",
+            ig_reconciliation_required=True, ig_reconciliation_state="needs_reconciliation",
+            ig_last_reconciled_at=now, claim=claim,
+        ), None
 
     graph_version = str(getattr(settings, "META_GRAPH_VERSION", "v21.0") or "v21.0").strip() or "v21.0"
     base = f"https://graph.facebook.com/{graph_version}"
@@ -428,6 +514,7 @@ async def _ig_reconcile_before_publish(
                 return await _finalize_published(
                     session,
                     post,
+                    claim=claim,
                     attempt_number=attempt_number,
                     external_post_id=str(body["id"]),
                     now=now,
@@ -445,6 +532,7 @@ async def _ig_reconcile_before_publish(
             return await _finalize_failed(
                 session,
                 post,
+                claim=claim,
                 attempt_number=attempt_number,
                 safe_msg=MSG_IG_AMBIGUOUS,
                 result="ambiguous",
@@ -465,6 +553,7 @@ async def _ig_reconcile_before_publish(
                 return await _finalize_failed(
                     session,
                     post,
+                    claim=claim,
                     attempt_number=attempt_number,
                     safe_msg=MSG_IG_AMBIGUOUS,
                     result="ambiguous",
@@ -494,6 +583,7 @@ async def _ig_reconcile_before_publish(
                     return await _finalize_failed(
                         session,
                         post,
+                        claim=claim,
                         attempt_number=attempt_number,
                         safe_msg=MSG_IG_CONTENT_LIMIT,
                         result="failed_permanent",
@@ -507,13 +597,13 @@ async def _ig_reconcile_before_publish(
                         ig_last_publish_error_code="ig_content_publishing_limit",
                     ), None
                 status = "IN_PROGRESS"
-            elif info["kind"] == "http_error":
-                status = "ERROR"
             else:
                 status = "IN_PROGRESS"
 
             if status == "FINISHED":
                 # publish same container, no new container
+                if claim is not None:
+                    await claim.check(session, post, write=True)
                 publish_result = await _ig_publish_container(
                     client,
                     base=base,
@@ -531,6 +621,7 @@ async def _ig_reconcile_before_publish(
                     return await _finalize_published(
                         session,
                         post,
+                        claim=claim,
                         attempt_number=attempt_number,
                         external_post_id=publish_result.external_post_id,
                         now=now,
@@ -546,6 +637,7 @@ async def _ig_reconcile_before_publish(
                     return await _finalize_failed(
                         session,
                         post,
+                        claim=claim,
                         attempt_number=attempt_number,
                         safe_msg=MSG_IG_AMBIGUOUS,
                         result="ambiguous",
@@ -566,6 +658,7 @@ async def _ig_reconcile_before_publish(
                 return await _finalize_failed(
                     session,
                     post,
+                    claim=claim,
                     attempt_number=attempt_number,
                     safe_msg=safe_msg,
                     result="failed_permanent",
@@ -588,6 +681,7 @@ async def _ig_reconcile_before_publish(
                     return await _finalize_published(
                         session,
                         post,
+                        claim=claim,
                         attempt_number=attempt_number,
                         external_post_id=media_id,
                         now=now,
@@ -601,6 +695,7 @@ async def _ig_reconcile_before_publish(
                 return await _finalize_failed(
                     session,
                     post,
+                    claim=claim,
                     attempt_number=attempt_number,
                     safe_msg=MSG_IG_AMBIGUOUS,
                     result="ambiguous",
@@ -617,6 +712,7 @@ async def _ig_reconcile_before_publish(
                 return await _finalize_failed(
                     session,
                     post,
+                    claim=claim,
                     attempt_number=attempt_number,
                     safe_msg=MSG_IG_PERMANENT,
                     result="failed_permanent",
@@ -635,6 +731,7 @@ async def _ig_reconcile_before_publish(
                 return await _finalize_failed(
                     session,
                     post,
+                    claim=claim,
                     attempt_number=attempt_number,
                     safe_msg=MSG_IG_AMBIGUOUS,
                     result="ambiguous",
@@ -656,6 +753,7 @@ async def process_claimed_post(
     settings: Settings | None = None,
     publisher: Any | None = None,
     now: datetime | None = None,
+    claim: PublishClaim | None = None,
 ) -> str:
     """Processa um post já claimado (status publishing) e persiste resultado seguro."""
     settings = settings or get_settings()
@@ -671,6 +769,7 @@ async def process_claimed_post(
 
     attempt_number = int(post.attempts or 0) + 1
     provider = (post.provider or "facebook").strip().lower()
+    account = await claim.check(session, post) if claim is not None else None
 
     if provider == "instagram":
         return await _process_instagram_claimed_post(
@@ -680,6 +779,8 @@ async def process_claimed_post(
             settings=settings,
             publisher=publisher,
             now=now,
+            claim=claim,
+            account=account,
         )
 
     # Facebook/default (backward-compatible)
@@ -690,6 +791,8 @@ async def process_claimed_post(
         settings=settings,
         publisher=publisher,
         now=now,
+        claim=claim,
+        account=account,
     )
 
 
@@ -701,6 +804,8 @@ async def _process_facebook_claimed_post(
     settings: Settings,
     publisher: Any | None,
     now: datetime,
+    claim: PublishClaim | None,
+    account: Any | None,
 ) -> str:
     publisher = publisher or FacebookPublisher()
 
@@ -719,7 +824,8 @@ async def _process_facebook_claimed_post(
         await _append_log(session, post, attempt_number=attempt_number, result="failed_permanent", error_message=msg)
         return "failed_final"
 
-    account = await get_active_connected_facebook_account(session)
+    if claim is None:
+        account = await get_active_connected_facebook_account(session)
     integration_blocked = False
     if account is None:
         existing = await get_facebook_account(session)
@@ -764,7 +870,11 @@ async def _process_facebook_claimed_post(
     )
 
     try:
+        if claim is not None:
+            await claim.check(session, post, write=True)
         result: PublishResult = await publisher.publish(payload)
+    except ClaimInterrupted:
+        raise
     except Exception:
         result = PublishResult(
             ok=False,
@@ -774,6 +884,8 @@ async def _process_facebook_claimed_post(
     finally:
         payload = None  # type: ignore[assignment]
         plain_token = None
+    if claim is not None:
+        await claim.finish(session, post)
 
     if result.ok and result.external_post_id:
         await _finalize_published(
@@ -846,28 +958,31 @@ async def _process_instagram_claimed_post(
     settings: Settings,
     publisher: Any | None,
     now: datetime,
+    claim: PublishClaim | None,
+    account: Any | None,
 ) -> str:
-    publisher = publisher or InstagramPublisher()
-
-    # Resolve FB-linked account that carries IG readiness fields (Phase 29)
-    account = await get_active_connected_facebook_account(session)
-    if account is None:
-        account = await get_facebook_account(session)
+    adapter = publisher or InstagramPublisher()
+    if claim is None:
+        account = await get_active_connected_facebook_account(session)
+        if account is None:
+            account = await get_facebook_account(session)
 
     ready, readiness_msg = _ig_account_is_ready(account)
+    needs_recon = ig_needs_reconciliation(post)
     if not ready or account is None:
         post.ig_last_publish_error_code = "ig_not_ready"
         return await _finalize_failed(
             session,
             post,
+            claim=claim,
             attempt_number=attempt_number,
             safe_msg=readiness_msg or MSG_IG_RECONNECT,
             result="failed_permanent",
             summary="ig_not_ready",
             final=True,
             category=PublishFailureCategory.permanent,
-            ig_reconciliation_required=False,
-            ig_reconciliation_state="reconciled_failed",
+            ig_reconciliation_required=needs_recon,
+            ig_reconciliation_state="needs_reconciliation" if needs_recon else "reconciled_failed",
             ig_last_publish_error_code="ig_not_ready",
         )
 
@@ -880,23 +995,21 @@ async def _process_instagram_claimed_post(
         return await _finalize_failed(
             session,
             post,
+            claim=claim,
             attempt_number=attempt_number,
             safe_msg=MSG_IG_RECONNECT,
             result="failed_permanent",
             summary="ig_token_decrypt_failed",
             final=True,
             category=PublishFailureCategory.permanent,
-            ig_reconciliation_required=False,
-            ig_reconciliation_state="reconciled_failed",
+            ig_reconciliation_required=needs_recon,
+            ig_reconciliation_state="needs_reconciliation" if needs_recon else "reconciled_failed",
             ig_last_publish_error_code="ig_not_ready",
         )
 
     ig_user_id = str(getattr(account, "ig_user_id", "") or "").strip()
 
     # D-13/D-19: reconcile before any new publish when ambiguity/reconciliation is present
-    needs_recon = bool(getattr(post, "ig_reconciliation_required", False)) or (
-        str(getattr(post, "ig_reconciliation_state", "") or "").strip().lower() == "needs_reconciliation"
-    )
     if needs_recon:
         outcome, _ = await _ig_reconcile_before_publish(
             session,
@@ -906,6 +1019,7 @@ async def _process_instagram_claimed_post(
             plain_token=plain_token,
             attempt_number=attempt_number,
             now=now,
+            claim=claim,
         )
         if outcome is not None:
             return outcome
@@ -926,6 +1040,7 @@ async def _process_instagram_claimed_post(
         return await _finalize_failed(
             session,
             post,
+            claim=claim,
             attempt_number=attempt_number,
             safe_msg=msg,
             result="failed_permanent",
@@ -944,6 +1059,7 @@ async def _process_instagram_claimed_post(
         return await _finalize_failed(
             session,
             post,
+            claim=claim,
             attempt_number=attempt_number,
             safe_msg=MSG_IG_IMAGE_INVALID,
             result="failed_permanent",
@@ -964,16 +1080,22 @@ async def _process_instagram_claimed_post(
         page_access_token=plain_token,
     )
 
-    await _append_log(
-        session,
-        post,
-        attempt_number=attempt_number,
-        result="attempt",
-        response_summary="ig_publish_attempt",
-    )
-
     try:
-        result: PublishResult = await publisher.publish(payload)
+        if claim is not None:
+            async def before_write():
+                await claim.check(session, post, write=True)
+
+            async def after_container_created(container_id):
+                await claim.check(session, post, container_id=container_id)
+
+            if hasattr(adapter, "before_write"):
+                adapter.before_write = before_write
+                adapter.after_container_created = after_container_created
+            else:
+                await before_write()
+        result: PublishResult = await adapter.publish(payload)
+    except ClaimInterrupted:
+        raise
     except Exception:
         result = PublishResult(
             ok=False,
@@ -986,10 +1108,21 @@ async def _process_instagram_claimed_post(
         payload = None  # type: ignore[assignment]
         plain_token = None
 
+    if claim is not None:
+        await claim.finish(session, post)
+    await _append_log(
+        session,
+        post,
+        attempt_number=attempt_number,
+        result="attempt",
+        response_summary="ig_publish_attempt",
+    )
+
     if result.ok and result.external_post_id:
         return await _finalize_published(
             session,
             post,
+            claim=claim,
             attempt_number=attempt_number,
             external_post_id=str(result.external_post_id),
             now=now,
@@ -1010,6 +1143,7 @@ async def _process_instagram_claimed_post(
         return await _finalize_failed(
             session,
             post,
+            claim=claim,
             attempt_number=attempt_number,
             safe_msg=_ig_safe_rate_limit_message(error_code),
             result="failed_permanent",
@@ -1032,6 +1166,7 @@ async def _process_instagram_claimed_post(
             return await _finalize_failed(
                 session,
                 post,
+                claim=claim,
                 attempt_number=attempt_number,
                 safe_msg=MSG_IG_AMBIGUOUS,
                 result="ambiguous",
@@ -1054,6 +1189,7 @@ async def _process_instagram_claimed_post(
         return await _finalize_failed(
             session,
             post,
+            claim=claim,
             attempt_number=attempt_number,
             safe_msg=safe_msg,
             result="failed_transient" if not final else "failed_permanent",
@@ -1073,6 +1209,7 @@ async def _process_instagram_claimed_post(
     return await _finalize_failed(
         session,
         post,
+        claim=claim,
         attempt_number=attempt_number,
         safe_msg=_safe_text(result.error_message, 500) or MSG_IG_PERMANENT,
         result="failed_permanent",
@@ -1106,7 +1243,11 @@ async def run_social_publish_cycle(
     settings = get_settings()
     counters = _new_provider_counters()
     by_provider: dict[str, dict[str, int]] = {p: _new_provider_counters() for p in SUPPORTED_PROVIDERS}
-    claimed_by_provider: dict[str, list[uuid.UUID]] = {p: [] for p in SUPPORTED_PROVIDERS}
+    claimed_by_provider: dict[str, list[PublishClaim]] = {p: [] for p in SUPPORTED_PROVIDERS}
+    claim_time = _now()
+    recover_before = claim_time - timedelta(seconds=max(
+        300, 3 * settings.IG_PUBLISH_MAX_ATTEMPT_SECONDS,
+    ))
 
     providers = list(SUPPORTED_PROVIDERS)
 
@@ -1121,15 +1262,27 @@ async def run_social_publish_cycle(
                 try:
                     async with session.begin():
                         due = await list_due_for_claim(
-                            session, provider=provider, limit=limit, now=_now(), post_id=post_id
+                            session, provider=provider, limit=limit, now=claim_time, post_id=post_id,
+                            recover_before=recover_before,
                         )
                         found_due = bool(due)
                         for post in due:
-                            claim_result = await claim_for_publishing(session, post)
+                            previous_status = post.status
+                            if previous_status == SocialPostStatus.publishing:
+                                previous_status = (
+                                    SocialPostStatus.failed if ig_needs_reconciliation(post) or post.next_retry_at
+                                    else SocialPostStatus.scheduled
+                                )
+                            claim_result = await claim_for_publishing(
+                                session, post, now=claim_time, recover_before=recover_before,
+                            )
                             if claim_result == "claimed":
                                 pcounts["claimed"] += 1
                                 counters["claimed"] += 1
-                                claimed_by_provider[provider].append(post.id)
+                                claimed_by_provider[provider].append(PublishClaim(
+                                    post.id, post.consented_readiness_revision, post.updated_at,
+                                    previous_status, post.ig_attempt_id,
+                                ))
                             elif claim_result == "noop":
                                 pcounts["idempotent"] += 1
                                 counters["idempotent"] += 1
@@ -1152,41 +1305,33 @@ async def run_social_publish_cycle(
 
     for provider, ids in claimed_by_provider.items():
         pcounts = by_provider.setdefault(provider, _new_provider_counters())
-        for pid in ids:
+        for claim in ids:
+            pid = claim.post_id
             try:
                 async with async_session_factory() as session:
-                    async with session.begin():
-                        post = await get_social_post_by_id(session, pid)
-                        if post is None:
-                            counters["skipped"] += 1
-                            pcounts["skipped"] += 1
-                            continue
-                        outcome = await process_claimed_post(session, post, settings=settings)
-                        counters["processed"] += 1
-                        pcounts["processed"] += 1
-                        if outcome == "published":
-                            counters["published"] += 1
-                            pcounts["published"] += 1
-                        elif outcome == "retried":
-                            counters["retried"] += 1
-                            pcounts["retried"] += 1
-                        elif outcome == "idempotent":
-                            counters["idempotent"] += 1
-                            pcounts["idempotent"] += 1
-                        elif outcome == "skipped":
-                            counters["skipped"] += 1
-                            pcounts["skipped"] += 1
+                    post = await get_social_post_by_id(session, pid)
+                    outcome = "skipped"
+                    if post is not None:
+                        try:
+                            outcome = await process_claimed_post(session, post, settings=settings, claim=claim)
+                        except ClaimInterrupted:
+                            pass
                         else:
-                            counters["failed_final"] += 1
-                            pcounts["failed_final"] += 1
+                            await session.commit()
+                    counters["processed"] += 1
+                    pcounts["processed"] += 1
+                    counters[outcome] += 1
+                    pcounts[outcome] += 1
             except Exception:
                 logger.exception("social_publish_item_failed", extra={"social_post_id": str(pid), "provider": provider})
                 recovery_outcome = "failed_final"
                 try:
                     async with async_session_factory() as session:
                         async with session.begin():
-                            post = await get_social_post_by_id(session, pid)
+                            post = await get_social_post_by_id(session, pid, for_update=True)
                             if post is not None and post.status == SocialPostStatus.publishing and not post.external_post_id:
+                                if post.updated_at != claim.lease or post.ig_attempt_id != claim.attempt_id:
+                                    continue
                                 attempt_number = int(post.attempts or 0) + 1
                                 ambiguous_msg = MSG_IG_AMBIGUOUS if (post.provider or "") == "instagram" else MSG_AMBIGUOUS
                                 # if IG has known container, mark reconciliation required
@@ -1200,7 +1345,7 @@ async def run_social_publish_cycle(
                                     next_retry_at=None,
                                     final=True,
                                 )
-                                if is_ig and ig_container:
+                                if is_ig and (ig_container or post.ig_attempt_in_flight):
                                     post.ig_reconciliation_required = True
                                     post.ig_reconciliation_state = "needs_reconciliation"
                                     post.ig_last_reconciled_at = _now()

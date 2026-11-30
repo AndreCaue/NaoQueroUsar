@@ -188,6 +188,9 @@ async def test_run_social_publish_cycle_recovers_post_claim_exception_without_le
     post_id = uuid.uuid4()
     post = SimpleNamespace(
         id=post_id,
+        consented_readiness_revision=uuid.uuid4(),
+        updated_at=datetime.now(timezone.utc),
+        ig_attempt_id=None,
         job_id=uuid.uuid4(),
         provider="facebook",
         text="Texto",
@@ -243,14 +246,14 @@ async def test_run_social_publish_cycle_recovers_post_claim_exception_without_le
     async def fake_list_due_for_claim(session, **kwargs):
         return [post]
 
-    async def fake_claim_for_publishing(session, claimed_post, *, now=None):
+    async def fake_claim_for_publishing(session, claimed_post, **kwargs):
         claimed_post.status = SocialPostStatus.publishing
         return "claimed"
 
-    async def fake_process_claimed_post(session, claimed_post, *, settings=None, publisher=None, now=None):
+    async def fake_process_claimed_post(session, claimed_post, **kwargs):
         raise RuntimeError("boom after claim")
 
-    async def fake_get_social_post_by_id(session, pid):
+    async def fake_get_social_post_by_id(session, pid, **kwargs):
         assert pid == post_id
         return post
 
@@ -322,10 +325,24 @@ async def test_list_due_for_claim_filters_publish_enabled_false(monkeypatch):
             captured["stmt"] = stmt
             return Result()
 
+    async def lock(session):
+        pass
+
+    async def account(session, **kwargs):
+        return SimpleNamespace(
+            provider="facebook", status=SocialAccountStatus.connected,
+            fb_readiness_revision=uuid.uuid4(), ig_readiness_revision=uuid.uuid4(),
+            page_id="page", ig_user_id="ig", ig_readiness_state="ready",
+        )
+
+    monkeypatch.setattr("app.crud.social_posts.lock_meta_readiness", lock)
+    monkeypatch.setattr("app.crud.social_posts.get_facebook_account", account)
     await list_due_for_claim(FakeSession(), provider="instagram", limit=10)
     stmt = captured["stmt"]
     compiled = str(stmt.compile(compile_kwargs={"literal_binds": False}))
     assert "publish_enabled" in compiled
+    assert "consented_readiness_revision" in compiled
+    assert "ig_attempt_page_id" in compiled
 
 @pytest.mark.asyncio
 async def test_pipeline_ig_ambiguous_persists_reconciliation_without_auto_retry(monkeypatch):

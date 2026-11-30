@@ -331,8 +331,8 @@ async def test_instagram_status_and_logs_expose_safe_reconciliation_fields(
     assert item["provider"] == "instagram"
     assert item["reconciliation_required"] is True
     assert item["published_permalink"] == "https://instagram.com/p/safe"
-    assert item["can_retry"] is True
-    assert "reconcil" in (item["retry_block_reason"] or "").lower()
+    assert item["can_retry"] is False
+    assert "conta original" in item["registration_block_reason"]
     assert "access_token" not in str(item).lower()
 
     logs_resp = await client.get(
@@ -348,14 +348,21 @@ async def test_instagram_status_and_logs_expose_safe_reconciliation_fields(
 
 @pytest.mark.asyncio
 async def test_instagram_retry_uses_reconciliation_aware_pipeline(
-    client, db_session, admin_password, monkeypatch
+    client, db_session, admin_password, monkeypatch, seed_connected_facebook_account
 ):
     token = await _login(client, admin_password)
     job = await _seed_job(db_session)
+    account = seed_connected_facebook_account
+    account.ig_user_id = "ig-current"
+    account.ig_readiness_state = "ready"
     ig = SocialPost(
         job_id=job.id,
         provider="instagram",
         text="IG",
+        publish_enabled=True,
+        consented_readiness_revision=account.ig_readiness_revision,
+        ig_attempt_page_id=account.page_id,
+        ig_attempt_user_id=account.ig_user_id,
         status=SocialPostStatus.failed,
         attempts=1,
         last_error="Não foi possível confirmar a publicação no Instagram. A reconciliação será verificada antes de qualquer nova tentativa.",
@@ -426,7 +433,8 @@ async def test_instagram_social_status_exposes_safe_reconciliation_fields(
     assert body["provider"] == "instagram"
     assert body["reconciliation_required"] is True
     assert body["ig_container_id"] == "container-1"
-    assert body["can_retry"] is True
+    assert body["can_retry"] is False
+    assert "conta original" in body["registration_block_reason"]
     assert "access_token" not in str(body).lower()
     assert "page_access_token" not in str(body).lower()
 

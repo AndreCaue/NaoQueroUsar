@@ -133,6 +133,8 @@ async def test_social_status_by_job_safe_contract_and_labels(
         provider="facebook",
         text="Texto",
         status=SocialPostStatus.failed,
+        publish_enabled=True,
+        consented_readiness_revision=seed_connected_facebook_account.fb_readiness_revision,
         attempts=2,
         last_error="Falha temporária segura",
         external_post_id=None,

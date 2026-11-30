@@ -8,13 +8,13 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, case, not_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.crud.social_accounts import get_facebook_account
+from app.crud.social_accounts import get_facebook_account, lock_meta_readiness
 from app.models.job import Job
-from app.models.social_account import SocialAccountStatus
+from app.models.social_account import SocialAccount, SocialAccountStatus
 from app.models.social_post import SocialPost, SocialPostStatus
 from app.models.social_post_log import SocialPostLog
 from app.schemas.social_posts import SocialPostLogItem, SocialPostStatusItem
@@ -35,7 +35,8 @@ async def get_by_job_provider(
         SocialPost.provider == provider,
     )
     if for_update:
-        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+        stmt = stmt.with_for_update()
+    stmt = stmt.execution_options(populate_existing=True)
     return await session.scalar(stmt)
 
 
@@ -126,12 +127,38 @@ def _as_job_uuid(value: uuid.UUID | str | None) -> uuid.UUID | None:
 
 
 async def get_social_post_by_id(
-    session: AsyncSession, post_id: uuid.UUID | str
+    session: AsyncSession, post_id: uuid.UUID | str, *, for_update: bool = False
 ) -> SocialPost | None:
     post_uuid = _as_uuid(post_id)
     if post_uuid is None:
         return None
-    return await session.get(SocialPost, post_uuid)
+    return await session.get(
+        SocialPost, post_uuid, with_for_update=for_update, populate_existing=True,
+    )
+
+
+IG_DESTINATION_BLOCK = (
+    "Verifique o resultado na conta original do Instagram antes de prosseguir. "
+    "O destino da tentativa anterior é diferente ou desconhecido."
+)
+CONSENT_BLOCK = "Revise e habilite novamente a publicação desta vaga."
+RETRY_NOT_READY = "Verifique a prontidão da plataforma em Integrações antes de publicar."
+
+
+def ig_needs_reconciliation(post: SocialPost) -> bool:
+    return post.provider == "instagram" and (
+        getattr(post, "ig_attempt_in_flight", False)
+        or getattr(post, "ig_reconciliation_required", False)
+        or getattr(post, "ig_reconciliation_state", None) == "needs_reconciliation"
+    )
+
+
+def ig_destination_blocked(post: SocialPost, account: SocialAccount | None) -> bool:
+    return ig_needs_reconciliation(post) and (
+        account is None or not post.ig_attempt_page_id or not post.ig_attempt_user_id
+        or (post.ig_attempt_page_id, post.ig_attempt_user_id)
+        != (account.page_id, account.ig_user_id)
+    )
 
 
 async def list_due_for_claim(
@@ -141,21 +168,77 @@ async def list_due_for_claim(
     limit: int = 20,
     now: datetime | None = None,
     post_id: uuid.UUID | str | None = None,
+    recover_before: datetime | None = None,
 ) -> list[SocialPost]:
     """Seleciona posts elegíveis para claim com lock (D-04/D-12)."""
     now = now or datetime.now(timezone.utc)
+    await lock_meta_readiness(session)
+    account = await get_facebook_account(session, refresh=True)
+    readiness = stored_provider_readiness(account, provider)
+    recovery = False
+    if provider == "instagram":
+        reconciliation = or_(
+            SocialPost.ig_attempt_in_flight.is_(True),
+            SocialPost.ig_reconciliation_required.is_(True),
+            SocialPost.ig_reconciliation_state.is_not_distinct_from("needs_reconciliation"),
+        )
+        destination_allowed = not_(reconciliation)
+        if account is not None:
+            destination_allowed = or_(
+                destination_allowed,
+                and_(SocialPost.ig_attempt_page_id.is_not(None),
+                     SocialPost.ig_attempt_user_id.is_not(None),
+                     SocialPost.ig_attempt_page_id == account.page_id,
+                     SocialPost.ig_attempt_user_id == account.ig_user_id),
+            )
+        if recover_before is not None:
+            recovery = and_(
+                SocialPost.status == SocialPostStatus.publishing,
+                SocialPost.ig_attempt_id.is_not(None),
+                SocialPost.updated_at <= recover_before,
+            )
+            invalid_consent = or_(
+                not_(SocialPost.publish_enabled),
+                SocialPost.consented_readiness_revision.is_distinct_from(readiness.readiness_revision),
+                not_(destination_allowed),
+                not readiness.ready,
+            )
+            stalled = update(SocialPost).where(
+                SocialPost.provider == provider, recovery, invalid_consent,
+            )
+            if post_id is not None:
+                stalled = stalled.where(SocialPost.id == _as_uuid(post_id))
+            await session.execute(stalled.values(
+                status=case(
+                    (or_(reconciliation, SocialPost.next_retry_at.is_not(None)), SocialPostStatus.failed),
+                    else_=SocialPostStatus.scheduled,
+                ).cast(SocialPost.status.type),
+                next_retry_at=case((reconciliation, None), else_=SocialPost.next_retry_at),
+                ig_reconciliation_required=reconciliation,
+                ig_reconciliation_state=case(
+                    (reconciliation, "needs_reconciliation"), else_=SocialPost.ig_reconciliation_state,
+                ),
+            ))
+    if not readiness.ready or readiness.readiness_revision is None:
+        return []
     stmt = select(SocialPost).where(
         SocialPost.provider == provider,
         SocialPost.publish_enabled.is_(True),
+        SocialPost.consented_readiness_revision == readiness.readiness_revision,
     )
+    if provider == "instagram":
+        stmt = stmt.where(destination_allowed)
     if post_id is not None:
         stmt = stmt.where(SocialPost.id == _as_uuid(post_id))
         # Alvo específico: permitir claim do post em estado elegível/idempotente;
         # elegibilidade funcional (retry/manual) é validada no endpoint/pipeline.
         stmt = stmt.where(
             or_(
-                SocialPost.status == SocialPostStatus.scheduled,
+                (SocialPost.status == SocialPostStatus.scheduled)
+                & (SocialPost.scheduled_at.is_not(None))
+                & (SocialPost.scheduled_at <= now),
                 SocialPost.status == SocialPostStatus.failed,
+                recovery,
             )
         )
     else:
@@ -167,6 +250,7 @@ async def list_due_for_claim(
                 (SocialPost.status == SocialPostStatus.failed)
                 & (SocialPost.next_retry_at.is_not(None))
                 & (SocialPost.next_retry_at <= now),
+                recovery,
             )
         )
     stmt = stmt.order_by(
@@ -176,23 +260,40 @@ async def list_due_for_claim(
     )
     if limit:
         stmt = stmt.limit(limit)
-    stmt = stmt.with_for_update(skip_locked=True)
+    stmt = stmt.with_for_update(skip_locked=True).execution_options(populate_existing=True)
     result = await session.scalars(stmt)
     return list(result.all())
 
 
 async def claim_for_publishing(
-    session: AsyncSession, post: SocialPost, *, now: datetime | None = None
+    session: AsyncSession, post: SocialPost, *, now: datetime | None = None,
+    recover_before: datetime | None = None,
 ) -> str:
     """Marca elegível como publishing ou retorna no-op idempotente."""
-    _ = now or datetime.now(timezone.utc)
+    await lock_meta_readiness(session)
+    account = await get_facebook_account(session, refresh=True)
+    post = await get_social_post_by_id(session, post.id, for_update=True)
+    if post is None:
+        return "skipped"
     if post.status == SocialPostStatus.published or post.external_post_id:
         return "noop"
-    if post.status not in {SocialPostStatus.scheduled, SocialPostStatus.failed}:
+    if not has_publish_consent(post, stored_provider_readiness(account, post.provider)):
+        return "skipped"
+    if ig_destination_blocked(post, account):
+        return "skipped"
+    recovering = (
+        post.status == SocialPostStatus.publishing
+        and post.provider == "instagram"
+        and post.ig_attempt_id is not None
+        and recover_before is not None
+        and post.updated_at <= recover_before
+    )
+    if not recovering and post.status not in {SocialPostStatus.scheduled, SocialPostStatus.failed}:
         return "skipped"
     post.status = SocialPostStatus.publishing
-    post.next_retry_at = None
-    post.last_error = None
+    post.updated_at = now or datetime.now(timezone.utc)
+    if post.provider == "instagram" and not ig_needs_reconciliation(post):
+        post.ig_attempt_id = uuid.uuid4()
     await session.flush()
     return "claimed"
 
@@ -324,6 +425,7 @@ def build_social_status_item(
     provider: str = "facebook",
     job_status: str | None = None,
     readiness: ProviderReadiness | None = None,
+    account: SocialAccount | None = None,
 ) -> SocialPostStatusItem:
     now = now or datetime.now(timezone.utc)
     readiness = readiness or ProviderReadiness(False, "not_connected")
@@ -362,6 +464,25 @@ def build_social_status_item(
     status_value = post.status.value if isinstance(post.status, SocialPostStatus) else str(post.status)
     status_label = _STATUS_LABELS_PT.get(status_value, status_value)
     can_retry, retry_block_reason = compute_social_retry_state(post, account_status, now=now)
+    destination_block = IG_DESTINATION_BLOCK if ig_destination_blocked(post, account) else None
+    can_reauthorize = (
+        job_status == "published"
+        and readiness.ready
+        and not metadata["publish_enabled"]
+        and not destination_block
+        and (
+            post.status == SocialPostStatus.scheduled
+            or (post.status == SocialPostStatus.failed and can_retry)
+        )
+        and not post.external_post_id
+    )
+    if post.status in {SocialPostStatus.scheduled, SocialPostStatus.failed}:
+        if destination_block:
+            can_retry, retry_block_reason = False, IG_DESTINATION_BLOCK
+        elif not metadata["publish_enabled"] and (
+            post.status == SocialPostStatus.scheduled or can_retry
+        ):
+            can_retry, retry_block_reason = False, CONSENT_BLOCK if readiness.ready else RETRY_NOT_READY
     post_provider = (post.provider or "facebook").strip().lower()
     ig_permalink = getattr(post, "ig_permalink", None)
     published_url = _safe_published_url(post.external_post_id)
@@ -382,10 +503,12 @@ def build_social_status_item(
         published_at=post.published_at,
         can_retry=can_retry,
         retry_block_reason=retry_block_reason,
+        can_reauthorize=can_reauthorize,
+        registration_block_reason=destination_block,
         published_permalink=ig_permalink,
         ig_container_id=getattr(post, "ig_container_id", None),
         ig_media_id=getattr(post, "ig_media_id", None),
-        reconciliation_required=bool(getattr(post, "ig_reconciliation_required", False)),
+        reconciliation_required=ig_needs_reconciliation(post),
         reconciliation_state=getattr(post, "ig_reconciliation_state", None),
         ig_last_reconciled_at=getattr(post, "ig_last_reconciled_at", None),
         **metadata,
@@ -419,6 +542,7 @@ async def get_job_social_status_item(
             provider=provider,
             job_status=job.status.value,
             readiness=stored_provider_readiness(account, provider),
+            account=account,
         ),
         True,
     )
@@ -460,6 +584,7 @@ async def list_social_status_items(
                 provider=post_provider,
                 job_status=job.status.value,
                 readiness=stored_provider_readiness(account, post_provider),
+                account=account,
             )
         )
     return items

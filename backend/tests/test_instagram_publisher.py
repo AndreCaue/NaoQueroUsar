@@ -8,6 +8,7 @@ import inspect
 import pytest
 
 from app.services.social.instagram import InstagramPublisher
+from app.services.social.instagram import InstagramPublishInterrupted
 from app.services.social.types import PublishFailureCategory, PublishResult, SocialPostPayload
 
 
@@ -60,6 +61,36 @@ def _ig_payload(**overrides):
     )
     base.update(overrides)
     return SocialPostPayload(**base)
+
+
+@pytest.mark.asyncio
+async def test_instagram_guard_checkpoints_container_before_publish(monkeypatch):
+    from app.services.social import instagram as ig_mod
+
+    fake = FakeAsyncClient([
+        FakeResponse(200, {"id": "container-1"}),
+        FakeResponse(200, {"status_code": "FINISHED"}),
+    ])
+    monkeypatch.setattr(ig_mod.httpx, "AsyncClient", lambda timeout=None: fake)
+    publisher = InstagramPublisher()
+    checkpoints = []
+
+    async def before_write():
+        if checkpoints:
+            assert checkpoints == ["container-1"]
+            raise InstagramPublishInterrupted
+        assert fake.calls == []
+
+    async def after_created(container_id):
+        assert [method for method, _, _ in fake.calls] == ["POST"]
+        checkpoints.append(container_id)
+
+    publisher.before_write = before_write
+    publisher.after_container_created = after_created
+    with pytest.raises(InstagramPublishInterrupted):
+        await publisher.publish(_ig_payload())
+    assert checkpoints == ["container-1"]
+    assert [method for method, _, _ in fake.calls] == ["POST", "GET"]
 
 
 def test_instagram_publisher_async_contract_and_safe_failure_without_context() -> None:
