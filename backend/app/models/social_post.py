@@ -42,8 +42,9 @@ class SocialPost(Base):
     publish_enabled: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
-        server_default=sql_text("true"),
+        server_default=sql_text("false"),
     )
+    consented_readiness_revision: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     scheduled_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=True,
@@ -64,6 +65,12 @@ class SocialPost(Base):
         nullable=True,
     )
     ig_container_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ig_attempt_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    ig_attempt_page_id: Mapped[str | None] = mapped_column(String(128))
+    ig_attempt_user_id: Mapped[str | None] = mapped_column(String(64))
+    ig_attempt_in_flight: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=sql_text("false"),
+    )
     ig_media_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     ig_permalink: Mapped[str | None] = mapped_column(String(500), nullable=True)
     ig_reconciliation_required: Mapped[bool] = mapped_column(

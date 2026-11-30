@@ -10,7 +10,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.dialects.postgresql import TIMESTAMP, UUID
+from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -53,6 +53,9 @@ class Job(Base):
     search_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     # trecho do texto-fonte da extração (D-08; REVW-05 review aid)
     source_snippet: Mapped[str | None] = mapped_column(Text, nullable=True)
+    social_prefill_failures: Mapped[dict[str, bool]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,

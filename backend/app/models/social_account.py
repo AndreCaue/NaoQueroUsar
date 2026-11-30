@@ -50,6 +50,12 @@ class SocialAccount(Base):
     )
     ig_readiness_last_error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     ig_readiness_last_error_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    fb_readiness_revision: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, server_default=text("gen_random_uuid()"),
+    )
+    ig_readiness_revision: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, server_default=text("gen_random_uuid()"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
