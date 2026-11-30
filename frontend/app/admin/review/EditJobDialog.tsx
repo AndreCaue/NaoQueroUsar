@@ -21,8 +21,10 @@ import {
   setJobSocialConsent,
   getSocialDraft,
   getSocialStatus,
+  getStoredInstagramMedia,
   prepareInstagramMedia,
   retrySocialPost,
+  registerJobSocialPost,
   saveInstagramSocialDraft,
   saveSocialDraft,
   updateJob,
@@ -41,6 +43,7 @@ import { CITY_OPTIONS, type CitySlug } from "@/lib/cities";
 
 import {
   canEnableSocial,
+  canRegisterSocial,
   getReadinessReason,
   PREFILL_WARNING,
   READINESS_ERROR,
@@ -285,7 +288,11 @@ export interface EditJobDialogProps {
   token: string | null;
   open: boolean;
   onClose: () => void;
-  onSaved: (job: JobAdmin) => void;
+  onSaved?: (job: JobAdmin) => void;
+  socialOnly?: {
+    item: SocialPostStatusItem;
+    onRegistered: (item: SocialPostStatusItem) => void;
+  };
 }
 
 /**
@@ -297,14 +304,19 @@ export function EditJobDialog({
   open,
   onClose,
   onSaved,
+  socialOnly,
 }: EditJobDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const regenDialogRef = useRef<HTMLDialogElement>(null);
   const { toast } = useToast();
   const [form, setForm] = useState<FormState>(() => toFormState(job));
   const [errors, setErrors] = useState<FormErrors>({});
   const [saving, setSaving] = useState(false);
+  const [registering, setRegistering] = useState(false);
+  const [registerError, setRegisterError] = useState<string | null>(null);
+  const providerOnly = socialOnly?.item.provider;
 
   // Social draft state
   const [socialDraft, setSocialDraft] = useState<SocialPostDraft | null>(null);
@@ -363,6 +375,7 @@ export function EditJobDialog({
   const [igMediaLoading, setIgMediaLoading] = useState(false);
   const [igMediaError, setIgMediaError] = useState<string | null>(null);
   const igPrepareInFlightRef = useRef(false);
+  const igMediaRequest = useRef(0);
 
   const resetIgState = () => {
     setIgDraft(null);
@@ -374,6 +387,7 @@ export function EditJobDialog({
     setIgLoadError(null);
     setIgSaved(false);
     setIgMedia(null);
+    igMediaRequest.current += 1;
     setIgMediaLoading(false);
     setIgMediaError(null);
     igPrepareInFlightRef.current = false;
@@ -416,7 +430,7 @@ export function EditJobDialog({
     setSocialDate(mode === "schedule" ? brt.date : "");
     setSocialTime(mode === "schedule" ? brt.time : "");
     setSocialSaved(Boolean(draft.saved));
-    setSocialFallbackWarning(draft.origin === "template_fallback");
+    setSocialFallbackWarning(false);
     setSocialActionError(null);
     setScheduleError(null);
     setLastSavedSnapshot({
@@ -471,7 +485,7 @@ export function EditJobDialog({
 
   // Load social draft and status when dialog opens for a job.
   useEffect(() => {
-    if (!open || !job || !token) return;
+    if (!open || !job || !token || providerOnly === "instagram") return;
     let cancelled = false;
     setSocialAction("load");
     setSocialLoadError(null);
@@ -520,15 +534,17 @@ export function EditJobDialog({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, job?.id, token]);
+  }, [open, job?.id, token, providerOnly]);
 
   const prepareIgMedia = async (authToken: string, jobId: string) => {
     if (igPrepareInFlightRef.current) return;
+    const request = ++igMediaRequest.current;
     igPrepareInFlightRef.current = true;
     setIgMediaLoading(true);
     setIgMediaError(null);
     try {
       const media = await prepareInstagramMedia(authToken, jobId);
+      if (request !== igMediaRequest.current) return;
       setIgMedia(media);
       if (!media.validation?.valid) {
         setIgMediaError(
@@ -537,6 +553,7 @@ export function EditJobDialog({
         );
       }
     } catch (err) {
+      if (request !== igMediaRequest.current) return;
       if (err instanceof ApiError && err.status === 401) {
         handleAuthExpired();
         return;
@@ -544,8 +561,10 @@ export function EditJobDialog({
       setIgMedia(null);
       setIgMediaError("Não foi possível preparar a imagem do Instagram. Tente novamente.");
     } finally {
-      setIgMediaLoading(false);
-      igPrepareInFlightRef.current = false;
+      if (request === igMediaRequest.current) {
+        setIgMediaLoading(false);
+        igPrepareInFlightRef.current = false;
+      }
     }
   };
 
@@ -566,11 +585,12 @@ export function EditJobDialog({
 
   // Load Instagram draft and status independently of readiness.
   useEffect(() => {
-    if (!open || !job || !token) return;
+    if (!open || !job || !token || providerOnly === "facebook") return;
     let cancelled = false;
     setIgAction("load");
     setIgLoadError(null);
     setIgStatusLoading(true);
+    const mediaRequest = igMediaRequest.current;
 
     Promise.all([
       getInstagramSocialDraft(token, job.id)
@@ -611,6 +631,15 @@ export function EditJobDialog({
           }
           setIgStatus(null);
         }),
+      getStoredInstagramMedia(token, job.id)
+        .then((media) => {
+          if (!cancelled && mediaRequest === igMediaRequest.current) setIgMedia(media);
+        })
+        .catch((err) => {
+          if (cancelled || mediaRequest !== igMediaRequest.current) return;
+          if (err instanceof ApiError && err.status === 401) handleAuthExpired();
+          else setIgMediaError("Não foi possível carregar a imagem do Instagram. Tente novamente.");
+        }),
     ]).finally(() => {
       if (cancelled) return;
       setIgAction(null);
@@ -621,7 +650,7 @@ export function EditJobDialog({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, job?.id, token]);
+  }, [open, job?.id, token, providerOnly]);
 
   const handleRetrySocial = async () => {
     if (!token || !job || !socialStatus?.can_retry) return;
@@ -695,11 +724,11 @@ export function EditJobDialog({
     if (!dialog) return;
     if (open && !dialog.open) {
       dialog.showModal();
-      titleRef.current?.focus();
+      (providerOnly ? closeRef.current : titleRef.current)?.focus();
     } else if (!open && dialog.open) {
       dialog.close();
     }
-  }, [open]);
+  }, [open, providerOnly]);
 
   // Lock document scroll while open.
   useEffect(() => {
@@ -758,10 +787,10 @@ export function EditJobDialog({
   const igFrozen = Boolean(igDraft?.frozen || (igDraft && igDraft.status !== "draft"));
   const igImageInvalid = igEnabled && (!igMedia || !igMedia.validation?.valid || !igMedia.image_url);
   const igBusy = igAction !== null;
-  const igCanSave = (igReady || igDraft !== null) && Boolean(igCaption.trim()) && !igOverLimit && !igFrozen && !igBusy;
+  const igCanSave = (igReady || igDraft !== null) && Boolean(igCaption.trim()) && !igOverLimit && !igFrozen && !igBusy && !saving && !changingConsent.instagram;
 
   const close = () => {
-    if (showRegenConfirm) return;
+    if (showRegenConfirm || registering) return;
     dialogRef.current?.close();
   };
 
@@ -786,7 +815,7 @@ export function EditJobDialog({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (saving || !job) return;
+    if (saving || !job || socialOnly) return;
     if (!validate()) return;
 
     if (!token) {
@@ -813,9 +842,14 @@ export function EditJobDialog({
     setSaving(true);
     try {
       const updated = await updateJob(token, job.id, payload);
+      igMediaRequest.current += 1;
+      igPrepareInFlightRef.current = false;
+      setIgMedia(null);
+      setIgMediaLoading(false);
+      setIgMediaError(null);
       toast("Vaga atualizada.", "success");
       setPrefillFailures(updated.social_prefill_failures);
-      onSaved(updated);
+      onSaved?.(updated);
       const refreshMissingDrafts = [
         !socialDraft && !isDirty
           ? getSocialDraft(token, job.id).then((draft) => { if (draft) applyDraft(draft); })
@@ -839,8 +873,8 @@ export function EditJobDialog({
   };
 
   const buildSocialPayload = () => ({
-    publish_mode: socialPublishMode,
-    ...(socialPublishMode === "schedule"
+    publish_mode: socialOnly ? "publish_now" as const : socialPublishMode,
+    ...(!socialOnly && socialPublishMode === "schedule"
       ? { scheduled_date: socialDate, scheduled_time: socialTime }
       : {}),
   });
@@ -868,7 +902,7 @@ export function EditJobDialog({
     if (isRegenerate) {
       setShowRegenConfirm(false);
     }
-    if (!validateSchedule()) return;
+    if (!socialOnly && !validateSchedule()) return;
     setSocialAction("generate");
     setSocialActionError(null);
     setSocialFallbackWarning(false);
@@ -899,7 +933,7 @@ export function EditJobDialog({
 
   const handleSaveDraft = async () => {
     if (!token || !job || frozen || busy) return;
-    if (!validateSchedule()) return;
+    if (!socialOnly && !validateSchedule()) return;
     if (!socialText.trim()) {
       setSocialActionError("Texto do rascunho é obrigatório.");
       return;
@@ -1000,6 +1034,51 @@ export function EditJobDialog({
     }
   };
 
+  const currentPostStatus = providerOnly === "instagram" ? igStatus : socialStatus;
+  const registrationItem = socialOnly && {
+    ...socialOnly.item,
+    ...currentPostStatus,
+    ready: readiness?.[socialOnly.item.provider]?.ready,
+    readiness_revision: readiness?.[socialOnly.item.provider]?.readiness_revision,
+    publish_enabled: readiness?.[socialOnly.item.provider]?.publish_enabled,
+  };
+  const draftReadyForRegistration = providerOnly === "instagram"
+    ? igSaved && !igOverLimit && !igImageInvalid && !igBusy
+    : socialSaved && socialText === lastSavedSnapshot.text && !busy;
+  const canRegister = Boolean(registrationItem && canRegisterSocial(registrationItem) && draftReadyForRegistration);
+
+  const handleRegister = async () => {
+    if (!canRegister || registering || !token || !job || !socialOnly || !registrationItem?.readiness_revision) return;
+    if (!validateSchedule()) return;
+    setRegistering(true);
+    setRegisterError(null);
+    const provider = socialOnly.item.provider;
+    try {
+      const item = await registerJobSocialPost(token, job.id, provider, {
+        readiness_revision: registrationItem.readiness_revision,
+        mode: socialPublishMode,
+        ...(socialPublishMode === "schedule" ? { scheduled_date: socialDate, scheduled_time: socialTime } : {}),
+      });
+      socialOnly.onRegistered(item);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) handleAuthExpired();
+      else {
+        setRegisterError(err instanceof ApiError ? err.message : "Não foi possível registrar a publicação. Tente novamente.");
+        if (err instanceof ApiError && err.status === 409) {
+          refreshReadiness();
+          if (provider === "facebook") await loadSocialStatus(job.id, token);
+          else {
+            try {
+              setIgStatus(await getInstagramSocialStatus(token, job.id));
+            } catch { /* Keep the draft visible while readiness refreshes. */ }
+          }
+        }
+      }
+    } finally {
+      setRegistering(false);
+    }
+  };
+
   const previewLinkBase =
     (process.env.NEXT_PUBLIC_SITE_PUBLIC_URL ||
       process.env.NEXT_PUBLIC_PUBLIC_SITE_URL ||
@@ -1017,7 +1096,7 @@ export function EditJobDialog({
         ? "Modelo padrão (fallback)"
         : null;
 
-  const controlsDisabled = frozen || busy || saving;
+  const controlsDisabled = frozen || busy || saving || Boolean(changingConsent.facebook);
   const generateLabel = hasSocialDraftContent && socialDraft ? "Regenerar com IA" : "Gerar rascunho";
   const isGenerating = socialAction === "generate";
   const isSaving = socialAction === "save";
@@ -1030,10 +1109,10 @@ export function EditJobDialog({
         aria-labelledby="edit-job-title"
         onClose={onClose}
         onCancel={(event) => {
-          if (saving || showRegenConfirm) event.preventDefault();
+          if (saving || showRegenConfirm || registering) event.preventDefault();
         }}
         onClick={(event) => {
-          if (saving || showRegenConfirm) return;
+          if (saving || showRegenConfirm || registering) return;
           if (event.target === dialogRef.current) close();
         }}
         className="mb-0 mt-auto max-h-[92dvh] w-full max-w-none flex-col overflow-hidden rounded-t-[16px] border-0 bg-surface p-0 pb-[env(safe-area-inset-bottom)] text-fg backdrop:bg-[rgba(5,2,12,.72)] open:flex sm:mb-auto sm:mt-auto sm:max-h-[88dvh] sm:max-w-[880px] sm:rounded-[16px]"
@@ -1049,7 +1128,7 @@ export function EditJobDialog({
                 id="edit-job-title"
                 className="text-xl font-semibold leading-tight [overflow-wrap:anywhere]"
               >
-                Editar vaga
+                {providerOnly ? `Revisar publicação no ${SOCIAL_LABELS[providerOnly]}` : "Editar vaga"}
               </h2>
               {job ? (
                 <p className="mt-1 truncate text-sm text-fg-muted">{job.title}</p>
@@ -1057,9 +1136,10 @@ export function EditJobDialog({
             </div>
             <button
               type="button"
+              ref={closeRef}
               aria-label="Fechar"
               onClick={close}
-              disabled={saving || showRegenConfirm}
+              disabled={saving || showRegenConfirm || registering}
               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-[rgba(167,139,250,0.08)] hover:text-fg disabled:opacity-50"
             >
               <X size={20} />
@@ -1068,8 +1148,9 @@ export function EditJobDialog({
         </header>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto overscroll-contain p-4 sm:p-6 md:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="space-y-4">
+          <div className={`grid min-h-0 flex-1 gap-6 overflow-y-auto overscroll-contain p-4 sm:p-6 ${socialOnly ? "grid-cols-[minmax(0,1fr)]" : "md:grid-cols-[minmax(0,1fr)_320px]"}`}>
+            <div className="min-w-0 space-y-4">
+              {!socialOnly ? <>
               <Field
                 label="Título"
                 value={form.title}
@@ -1191,8 +1272,10 @@ export function EditJobDialog({
                   <SnippetPanel snippet={job?.source_snippet ?? null} />
                 </div>
               </details>
+              </> : null}
 
               {/* Post para Facebook */}
+              {providerOnly !== "instagram" ? (
               <section className="mt-6 border-t border-line pt-6">
                 <h3 className="text-[20px] font-semibold leading-tight text-fg">
                   Post para Facebook
@@ -1433,7 +1516,7 @@ export function EditJobDialog({
                       </div>
                     </div>
 
-                    <div className="space-y-3">
+                    {!socialOnly ? <div className="space-y-3">
                       <p className="text-[14px] font-semibold text-fg">Modo de publicação</p>
                       <div className="flex flex-wrap gap-2">
                         <button
@@ -1505,7 +1588,7 @@ export function EditJobDialog({
                           ) : null}
                         </div>
                       ) : null}
-                    </div>
+                    </div> : null}
 
                     <div className="flex flex-wrap gap-3">
                       <button
@@ -1565,8 +1648,10 @@ export function EditJobDialog({
                   </p>
                 ) : null}
               </section>
+              ) : null}
 
               {/* Post para Instagram (Phase 30, REVW-01..04, D-01..D-09) */}
+              {providerOnly !== "facebook" ? (
               <section className="mt-6 border-t border-line pt-6">
                 <h3 className="text-[20px] font-semibold leading-tight text-fg">
                   Post para Instagram
@@ -1757,6 +1842,12 @@ export function EditJobDialog({
                       ) : null}
                     </div>
 
+                    {igReady && !igDraft && !igBusy && !igLoadError ? (
+                      <div className="text-[14px] text-fg-muted">
+                        <p className="font-semibold text-fg">Nenhum rascunho do Instagram</p>
+                        <p>Gere ou edite a legenda e revise a imagem antes de publicar.</p>
+                      </div>
+                    ) : null}
                     {igDraft || igReady || igMedia ? (
                       <>
                         <div>
@@ -1769,7 +1860,7 @@ export function EditJobDialog({
                           <textarea
                             id="ig-caption"
                             value={igCaption}
-                            disabled={igBusy || igFrozen || saving}
+                          disabled={igBusy || igFrozen || saving || Boolean(changingConsent.instagram)}
                             onChange={(e) => {
                               setIgCaption(e.target.value);
                               setIgSaved(false);
@@ -1866,11 +1957,11 @@ export function EditJobDialog({
 
                         {igEnabled && igImageInvalid ? (
                           <p role="alert" className="text-[14px] text-danger-soft">
-                            Corrija a legenda ou a imagem do Instagram antes de salvar/publicar com Instagram ativado. O Facebook e o site não são bloqueados.
+                            Prepare uma imagem válida para publicar no Instagram.
                           </p>
                         ) : null}
 
-                        {igEnabled && (igOverLimit || igImageInvalid) ? (
+                        {!socialOnly && igEnabled && (igOverLimit || igImageInvalid) ? (
                           <p className="text-[14px] text-fg-muted">
                             Corrija a legenda ou a imagem do Instagram antes de aprovar com Instagram ativado, ou desative a publicação no Instagram desta vaga. O Facebook e o site não são bloqueados.
                           </p>
@@ -1879,31 +1970,66 @@ export function EditJobDialog({
                     ) : null}
                   </div>
               </section>
+              ) : null}
+              {registrationItem && !canRegister && (
+                <p className="text-[14px] text-fg-muted">
+                  {registrationItem.registration_block_reason ?? "Revise e salve o rascunho, confira a prontidão e habilite a publicação."}
+                </p>
+              )}
+              {socialOnly ? (
+                <fieldset className="space-y-3 rounded-lg border border-line p-4" disabled={!canRegister || registering}>
+                  <legend className="px-1 text-[14px] font-semibold">Modo de publicação</legend>
+                  <select value={socialPublishMode} onChange={(event) => setSocialPublishMode(event.target.value as SocialPublishMode)}
+                    aria-label="Modo de publicação"
+                    className="min-h-11 max-w-full rounded-lg border border-line-strong bg-canvas px-3 text-fg">
+                    <option value="publish_now">Publicar agora</option>
+                    <option value="schedule">Agendar</option>
+                  </select>
+                  {socialPublishMode === "schedule" ? (
+                    <div className="flex flex-wrap gap-3">
+                      <input type="date" aria-label="Data do agendamento" value={socialDate}
+                        onChange={(event) => setSocialDate(event.target.value)}
+                        className="min-h-11 max-w-full rounded-lg border border-line-strong bg-canvas px-3 text-fg" />
+                      <input type="time" aria-label="Hora do agendamento" value={socialTime}
+                        onChange={(event) => setSocialTime(event.target.value)}
+                        className="min-h-11 max-w-full rounded-lg border border-line-strong bg-canvas px-3 text-fg" />
+                    </div>
+                  ) : null}
+                </fieldset>
+              ) : null}
+              {socialOnly && (registerError || scheduleError) ? (
+                <p role="alert" className="text-[14px] text-danger-soft">{registerError || scheduleError}</p>
+              ) : null}
             </div>
 
-            <aside className="hidden md:block">
+            {!socialOnly ? <aside className="hidden md:block">
               <div className="sticky top-0">
                 <SnippetPanel snippet={job?.source_snippet ?? null} />
               </div>
-            </aside>
+            </aside> : null}
           </div>
 
-          <footer className="flex shrink-0 items-center justify-end gap-3 border-t border-line p-4">
+          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-line p-4">
             <button
               type="button"
               onClick={close}
-              disabled={saving || showRegenConfirm}
+              disabled={saving || showRegenConfirm || registering}
               className="min-h-11 rounded-lg border border-line-strong px-4 text-sm text-fg transition-colors hover:border-accent hover:text-accent-soft disabled:opacity-50"
             >
-              Cancelar
+              {socialOnly ? "Fechar" : "Cancelar"}
             </button>
-            <button
+            {socialOnly ? (
+              <button type="button" onClick={() => void handleRegister()} disabled={!canRegister || registering}
+                className="min-h-11 rounded-lg bg-accent-strong px-4 text-sm font-semibold text-white hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50">
+                {registering ? "Registrando..." : socialPublishMode === "schedule" ? "Agendar" : "Publicar agora"}
+              </button>
+            ) : <button
               type="submit"
               disabled={saving}
               className="min-h-11 rounded-lg bg-accent-strong px-4 text-sm font-semibold text-white transition-colors hover:bg-accent-strong-hover disabled:opacity-50"
             >
               {saving ? "Salvando..." : "Salvar alterações"}
-            </button>
+            </button>}
           </footer>
         </form>
       </dialog>

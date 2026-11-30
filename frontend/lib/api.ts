@@ -456,6 +456,18 @@ export function getJobSocialReadiness(token: string, id: string): Promise<Social
   return socialJobRequest(token, id, "/social-readiness");
 }
 
+export async function getStoredInstagramMedia(
+  token: string,
+  id: string,
+): Promise<InstagramMediaPrepareResponse | null> {
+  try {
+    return await socialJobRequest(token, id, "/instagram/media");
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null;
+    throw err;
+  }
+}
+
 export function setJobSocialConsent(
   token: string, id: string, provider: SocialProvider, enabled: boolean, revision: string,
 ): Promise<SocialProviderReadiness> {

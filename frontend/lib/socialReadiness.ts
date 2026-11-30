@@ -26,7 +26,7 @@ export function getReadinessReason(reason: string | undefined): string {
 export function canEnableSocial(
   state?: Partial<SocialProviderReadiness> | null,
   frozen = false,
-): state is SocialProviderReadiness & { readiness_revision: string } {
+): state is Partial<SocialProviderReadiness> & { ready: true; readiness_revision: string } {
   return Boolean(state?.ready && state.readiness_revision && !frozen);
 }
 
@@ -41,6 +41,6 @@ export function canRegisterSocial(item: SocialPostStatusItem, reauthorize = fals
     return false;
   }
   return reauthorize
-    ? item.can_reauthorize === true
+    ? (item.status === "scheduled" || item.status === "failed") && item.can_reauthorize === true
     : item.status === "draft" && item.publish_enabled === true;
 }

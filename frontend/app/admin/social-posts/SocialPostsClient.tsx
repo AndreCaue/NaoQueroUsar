@@ -7,14 +7,26 @@ import { useAdminGuard } from "@/components/admin/AdminGuard";
 import { useToast } from "@/components/admin/ToastProvider";
 import {
   ApiError,
+  getAdminJob,
   getAdminSocialPosts,
+  getInstagramSocialStatus,
   getSocialPostLogs,
+  getSocialStatus,
+  registerJobSocialPost,
   retrySocialPost,
+  type JobAdmin,
   type SocialPostLogItem,
   type SocialPostStatusItem,
 } from "@/lib/api";
 import { buildAdminLoginHref } from "@/lib/adminReturnTo";
 import { TOKEN_KEY } from "@/lib/auth";
+import {
+  canEnableSocial,
+  canRegisterSocial,
+  getReadinessReason,
+  READINESS_ERROR,
+} from "@/lib/socialReadiness";
+import { EditJobDialog } from "../review/EditJobDialog";
 
 function formatBrtDateTime(value: string | null | undefined): string | null {
   if (!value) return null;
@@ -62,7 +74,11 @@ export function SocialPostsClient() {
   const [logsOpen, setLogsOpen] = useState<Record<string, boolean>>({});
   const [logsLoading, setLogsLoading] = useState<Record<string, boolean>>({});
   const [logsByKey, setLogsByKey] = useState<Record<string, SocialPostLogItem[]>>({});
+  const [review, setReview] = useState<{ item: SocialPostStatusItem; job: JobAdmin } | null>(null);
+  const [openingReview, setOpeningReview] = useState<string | null>(null);
+  const [reauthorizing, setReauthorizing] = useState<string | null>(null);
   const retryingRef = useRef<Record<string, boolean>>({});
+  const reviewOpenerRef = useRef<HTMLButtonElement>(null);
 
   const handleAuthError = useCallback((err: unknown): boolean => {
     if (err instanceof ApiError && err.status === 401) {
@@ -165,6 +181,65 @@ export function SocialPostsClient() {
     }
   };
 
+  const updateItem = (item: SocialPostStatusItem) => {
+    const key = itemKey(item);
+    setItems((current) => current.map((row) => (itemKey(row) === key ? item : row)));
+  };
+
+  const closeReview = () => {
+    const rowId = review ? `social-post-${itemKey(review.item)}` : null;
+    setReview(null);
+    requestAnimationFrame(() => {
+      const opener = reviewOpenerRef.current;
+      if (opener?.isConnected) opener.focus();
+      else if (rowId) document.getElementById(rowId)?.focus();
+    });
+  };
+
+  const openReview = async (item: SocialPostStatusItem, opener: HTMLButtonElement) => {
+    if (!token || openingReview) return;
+    setOpeningReview(itemKey(item));
+    try {
+      const job = await getAdminJob(token, item.job_id);
+      reviewOpenerRef.current = opener;
+      setReview({ item, job });
+    } catch (err) {
+      if (!handleAuthError(err)) toast("Não foi possível abrir o rascunho. Tente novamente.", "error");
+    } finally {
+      setOpeningReview(null);
+    }
+  };
+
+  const reauthorize = async (item: SocialPostStatusItem) => {
+    if (!token || reauthorizing || !item.readiness_revision || !canRegisterSocial(item, true)) return;
+    if (!window.confirm(`Autorizar novamente e retomar a publicação no ${providerLabel(item.provider)}?`)) return;
+    setReauthorizing(itemKey(item));
+    try {
+      const updated = await registerJobSocialPost(token, item.job_id, item.provider, {
+        readiness_revision: item.readiness_revision,
+        mode: "publish_now",
+        reauthorize: true,
+      });
+      updateItem(updated);
+      toast("Publicação reautorizada.", "success");
+    } catch (err) {
+      if (handleAuthError(err)) return;
+      toast(err instanceof ApiError ? err.message : "Não foi possível reautorizar a publicação. Tente novamente.", "error");
+      if (err instanceof ApiError && err.status === 409) {
+        updateItem({ ...item, readiness_revision: null, ready: undefined, can_reauthorize: false });
+        const getStatus = item.provider === "instagram" ? getInstagramSocialStatus : getSocialStatus;
+        try {
+          const refreshed = await getStatus(token, item.job_id);
+          if (refreshed) updateItem(refreshed);
+        } catch (statusError) {
+          handleAuthError(statusError);
+        }
+      }
+    } finally {
+      setReauthorizing(null);
+    }
+  };
+
   if (!token) return null;
 
   return (
@@ -224,7 +299,7 @@ export function SocialPostsClient() {
 
             return (
               <li key={key}>
-                <article className="rounded-[12px] border border-line bg-surface p-4">
+                <article id={`social-post-${key}`} tabIndex={-1} className="rounded-[12px] border border-line bg-surface p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-[12px] font-semibold uppercase tracking-wide text-fg-muted">
@@ -251,6 +326,22 @@ export function SocialPostsClient() {
                   </div>
 
                   <div className="mt-3 space-y-2 text-[14px]">
+                    {canEnableSocial(item) ? (
+                      <p className="text-fg">Integração pronta para publicação.</p>
+                    ) : item.ready === false ? (
+                      <div className="rounded-lg border border-line bg-canvas p-4">
+                        <p className="font-semibold text-fg">{platform} não está pronto para publicação</p>
+                        <p className="mt-2 text-fg-muted">{getReadinessReason(item.reason)}</p>
+                        <Link href="/admin/integracoes" className="mt-2 inline-flex min-h-11 items-center font-medium text-accent-soft underline">
+                          Abrir Integrações
+                        </Link>
+                      </div>
+                    ) : (
+                      <p role="status" className="text-fg-muted">{READINESS_ERROR}</p>
+                    )}
+                    {item.registration_block_reason ? (
+                      <p role="status" className="text-fg-muted [overflow-wrap:anywhere]">{item.registration_block_reason}</p>
+                    ) : null}
                     <p className="text-fg-muted">Tentativas: {item.attempts}</p>
 
                     {item.status === "scheduled" ? (
@@ -299,7 +390,9 @@ export function SocialPostsClient() {
 
                     {item.status === "draft" ? (
                       <p className="text-fg-muted">
-                        Rascunho salvo. Aprove a vaga para agendar ou publicar.
+                        {item.job_status === "published"
+                          ? "Rascunho salvo. Revise para habilitar e registrar a publicação."
+                          : "Rascunho salvo. Revise a publicação na fila de vagas."}
                       </p>
                     ) : null}
 
@@ -345,7 +438,27 @@ export function SocialPostsClient() {
                   </div>
 
                   <div className="mt-4 flex flex-wrap gap-2">
-                    {item.can_retry ? (
+                    {item.status === "draft" && item.job_status === "published" ? (
+                      <button
+                        type="button"
+                        onClick={(event) => void openReview(item, event.currentTarget)}
+                        disabled={openingReview !== null}
+                        className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line-strong px-4 text-sm font-semibold text-fg hover:border-accent disabled:opacity-50"
+                      >
+                        {openingReview === key ? "Abrindo rascunho..." : "Revisar rascunho"}
+                      </button>
+                    ) : null}
+                    {canRegisterSocial(item, true) ? (
+                      <button
+                        type="button"
+                        onClick={() => void reauthorize(item)}
+                        disabled={reauthorizing !== null}
+                        className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line-strong px-4 text-sm font-semibold text-fg hover:border-accent disabled:opacity-50"
+                      >
+                        {reauthorizing === key ? "Reautorizando..." : "Reautorizar publicação"}
+                      </button>
+                    ) : null}
+                    {item.can_retry && canEnableSocial(item) && !item.registration_block_reason ? (
                       <button
                         type="button"
                         onClick={() => void handleRetry(item)}
@@ -394,6 +507,22 @@ export function SocialPostsClient() {
             );
           })}
         </ul>
+      ) : null}
+      {review ? (
+        <EditJobDialog
+          job={review.job}
+          token={token}
+          open
+          onClose={closeReview}
+          socialOnly={{
+            item: review.item,
+            onRegistered: (item) => {
+              updateItem(item);
+              toast("Publicação registrada.", "success");
+              closeReview();
+            },
+          }}
+        />
       ) : null}
     </div>
   );
