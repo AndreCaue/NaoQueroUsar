@@ -24,9 +24,9 @@ Requirements for milestone v1.6: Ajustes Admin, Cidades e Social. Each maps to r
 
 ### Social Drafts
 
-- [ ] **SOCL-01**: Ao extrair vaga e ao criar/salvar vaga revisada no fluxo admin, o sistema preenche automaticamente rascunhos Facebook e Instagram de forma best-effort e idempotente, sem bloquear a operação principal.
-- [ ] **SOCL-02**: O prefill respeita prontidão por plataforma: rascunho é mantido, mas publicação/ação fica desabilitada com tag/indicador pt-BR claro quando a plataforma não estiver pronta; Facebook e Instagram permanecem independentes.
-- [ ] **SOCL-03**: Auto-fill nunca publica automaticamente, nunca dispara dispatch e não sobrescreve rascunho editado/congelado/publicado sem ação explícita do admin.
+- [x] **SOCL-01**: Ao extrair vaga e ao criar/salvar vaga revisada no fluxo admin, o sistema preenche automaticamente rascunhos Facebook e Instagram de forma best-effort e idempotente, sem bloquear a operação principal.
+- [x] **SOCL-02**: O prefill respeita prontidão por plataforma: rascunho é mantido, mas publicação/ação fica desabilitada com tag/indicador pt-BR claro quando a plataforma não estiver pronta; Facebook e Instagram permanecem independentes.
+- [x] **SOCL-03**: Auto-fill nunca publica automaticamente, nunca dispara dispatch e não sobrescreve rascunho editado/congelado/publicado sem ação explícita do admin.
 
 ## v2 Requirements
 
@@ -65,9 +65,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CITY-03 | Phase 34 | Pending |
 | SALR-01 | Phase 35 | Complete |
 | SALR-02 | Phase 35 | Complete |
-| SOCL-01 | Phase 36 | Pending |
-| SOCL-02 | Phase 36 | Pending |
-| SOCL-03 | Phase 36 | Pending |
+| SOCL-01 | Phase 36 | Complete |
+| SOCL-02 | Phase 36 | Complete |
+| SOCL-03 | Phase 36 | Complete |
 
 **Coverage:**
 - v1.6 requirements: 9 total

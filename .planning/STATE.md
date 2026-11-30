@@ -2,35 +2,35 @@
 gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
-status: executing
-stopped_at: Phase 36 planned (5 plans verified)
-last_updated: "2026-11-30T16:22:39.753Z"
-last_activity: 2026-11-29 -- Phase 34 execution started
+status: ready_to_plan
+stopped_at: Phase 36 complete (5/5) — ready to discuss Phase 37
+last_updated: 2026-11-30T18:12:58.080Z
+last_activity: 2026-11-30 -- Phase 36 completed and verified
 progress:
   total_phases: 4
-  completed_phases: 2
-  total_plans: 3
-  completed_plans: 8
-  percent: 50
+  completed_phases: 3
+  total_plans: 10
+  completed_plans: 10
+  percent: 75
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-29)
+See: .planning/PROJECT.md (updated 2026-11-30)
 
 **Core value:** Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos — sem cadastro, sem login, sem fricção.
-**Current focus:** Phase 34 — city-contract-cleanup-and-compatibility
+**Current focus:** Phase 37 — admin navigation polish and regression sweep
 
 ## Current Position
 
-Phase: 34 (city-contract-cleanup-and-compatibility) — EXECUTING
-Plan: 1 of 2
-Status: Executing Phase 34
-Last activity: 2026-11-29 -- Phase 34 execution started
+Phase: 37
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-11-30
 
-Progress: [█████░░░░░] 50%
+Progress: [████████░░] 75%
 
 ## Performance Metrics
 
@@ -64,7 +64,7 @@ Progress: [█████░░░░░] 50%
 | 33 | 1/1 | Complete |
 | 34 | 0/TBD | Not started |
 | 35 | 1/1 | Complete |
-| 36 | 0/TBD | Not started |
+| 36 | 5/5 | Complete |
 | 37 | 0/TBD | Not started |
 
 ## Accumulated Context
@@ -93,7 +93,7 @@ Recent decisions affecting current work:
 
 - **Phase 34 (CITY):** Audit all `jobs` FK dependents before destructive cleanup; capture pre-count/export evidence by city/status/social impact; keep Alembic data migration deterministic and FK/cascade-safe. Maintain city-contract checklist across backend/frontend/extraction/intent/tests; no silent coercion.
 - **Phase 35 (SALR):** Normalize only on scoped write boundaries (new extraction, edit/save/review). Define `exclude_unset` semantics: omitted salary does not mutate; blank/null/whitespace provided normalizes to `"A combinar"`. No backfill of untouched jobs.
-- **Phase 36 (SOCL):** Resolve exact "criar vaga revisada" trigger touchpoints before planning. Prefer deterministic template auto-fill for FB/IG to avoid latency/cost; if LLM used, strict budget/timeout. Confirm FB not-ready draft contract interaction with `publish_enabled`/approve/register flow. Use stored readiness, not live Meta probes during extraction/create. Never auto-publish, never dispatch, never overwrite edited/frozen/published drafts; provider-isolated best-effort.
+- **Phase 36 (SOCL):** Prefill determinístico nos três gatilhos concluído e verificado. Rascunhos ficam disponíveis independentemente da prontidão. Aprovação, registro e worker exigem autorização vinculada ao destino do provedor.
 - **Phase 37 (NAV):** Use explicit `/admin` link (no `router.back()`); include regression sweep for city/salary/social/nav invariants.
 
 ### Pending Todos
@@ -148,7 +148,7 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 
 ## Session Continuity
 
-Last session: 2026-11-30T16:22:39.719Z
-Stopped at: Phase 36 planned (5 plans verified)
-Resume file: .planning/phases/36-social-draft-auto-prefill-and-readiness-ux/36-01-PLAN.md
-Next: concluir a execução da fase 34 e verificar as dependências antes de `/gsd-execute-phase 36`.
+Last session: 2026-11-30
+Stopped at: Phase 36 complete (5/5 plans, 13/13 criteria verified)
+Resume file: .planning/ROADMAP.md
+Next: discutir a fase 37. O handoff operacional de CITY-02 segue registrado no roadmap.

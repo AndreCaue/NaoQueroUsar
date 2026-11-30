@@ -50,7 +50,7 @@
 
 - [x] **Phase 34: City Contract, Cleanup, and Compatibility** - Enforce the 4-city whitelist across stack and safely remove out-of-whitelist jobs (completed 2026-11-29)
 - [ ] **Phase 35: Salary Default Normalization** - Normalize missing salary to "A combinar" on new extraction and touched admin flows
-- [ ] **Phase 36: Social Draft Auto-Prefill and Readiness UX** - Auto-fill FB/IG drafts best-effort with readiness-aware, non-destructive behavior
+- [x] **Phase 36: Social Draft Auto-Prefill and Readiness UX** - Auto-fill FB/IG drafts best-effort with readiness-aware, non-destructive behavior (completed 2026-11-30)
 - [ ] **Phase 37: Admin Navigation Polish and Regression Sweep** - Add predictable back-to-admin navigation and confirm v1.6 regressions
 
 ## Phase Details
@@ -99,7 +99,7 @@ Plans:
   2. When a platform is not ready, its draft remains visible but publish/action controls are disabled with a clear pt-BR readiness tag or indicator; Facebook and Instagram states behave independently.
   3. Auto-fill never auto-publishes, never dispatches publish jobs, and never overwrites an admin-edited, frozen, or published social draft without explicit admin action.
   4. Failures in one platform's draft prefill do not prevent the other platform draft or the primary job flow from completing.
-**Plans**: 0/5 plans complete
+**Plans**: 5/5 plans complete
 
 **Wave 1**
 - [x] 36-01-PLAN.md — Persistir prontidão e autorização por plataforma
@@ -114,7 +114,7 @@ Plans:
 - [x] 36-04-PLAN.md — Proteger processamento e permitir continuação manual
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 36-05-PLAN.md — Integrar prontidão e publicação manual na UI
+- [x] 36-05-PLAN.md — Integrar prontidão e publicação manual na UI
 
 **Cross-cutting constraints**
 - Avaliar prontidão e consentimento por plataforma, com confirmação explícita após reconexão.
@@ -162,5 +162,5 @@ Plans:
 | 33. v1.5 Verification & Traceability Reconciliation | v1.5 | 1/1 | Complete | 2026-11-27 |
 | 34. City Contract, Cleanup, and Compatibility | v1.6 | 4/4 | Complete   | 2026-11-29 |
 | 35. Salary Default Normalization | v1.6 | 1/1 | Complete | 2026-11-29 |
-| 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 4/5 | In Progress|  |
+| 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 5/5 | Complete | 2026-11-30 |
 | 37. Admin Navigation Polish and Regression Sweep | v1.6 | 0/TBD | Not started | - |
