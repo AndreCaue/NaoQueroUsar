@@ -3,7 +3,7 @@ gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
 status: executing
-stopped_at: Phase 36 context gathered
+stopped_at: Phase 36 planned (5 plans verified)
 last_updated: "2026-11-30T16:22:39.753Z"
 last_activity: 2026-11-29 -- Phase 34 execution started
 progress:
@@ -149,6 +149,6 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 ## Session Continuity
 
 Last session: 2026-11-30T16:22:39.719Z
-Stopped at: Phase 36 context gathered
-Resume file: .planning/phases/36-social-draft-auto-prefill-and-readiness-ux/36-CONTEXT.md
-Next: `/gsd-discuss-phase 34` — Phase 35 is complete, but roadmap dependency order places Phase 34 before Phase 36; confirm whether to execute Phase 34 next
+Stopped at: Phase 36 planned (5 plans verified)
+Resume file: .planning/phases/36-social-draft-auto-prefill-and-readiness-ux/36-01-PLAN.md
+Next: concluir a execução da fase 34 e verificar as dependências antes de `/gsd-execute-phase 36`.

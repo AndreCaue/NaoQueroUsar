@@ -1,4 +1,4 @@
-﻿# Roadmap: EmpregaNoix
+# Roadmap: EmpregaNoix
 
 ## Milestones
 
@@ -99,7 +99,26 @@ Plans:
   2. When a platform is not ready, its draft remains visible but publish/action controls are disabled with a clear pt-BR readiness tag or indicator; Facebook and Instagram states behave independently.
   3. Auto-fill never auto-publishes, never dispatches publish jobs, and never overwrites an admin-edited, frozen, or published social draft without explicit admin action.
   4. Failures in one platform's draft prefill do not prevent the other platform draft or the primary job flow from completing.
-**Plans**: TBD
+**Plans**: 0/5 plans complete
+
+**Wave 1**
+- [ ] 36-01-PLAN.md — Persistir prontidão e autorização por plataforma
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 36-02-PLAN.md — Garantir rascunhos determinísticos nos três gatilhos
+
+**Wave 3** *(blocked on Waves 1 and 2 completion)*
+- [ ] 36-03-PLAN.md — Expor prontidão e aplicar consentimento na aprovação
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 36-04-PLAN.md — Proteger processamento e permitir continuação manual
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 36-05-PLAN.md — Integrar prontidão e publicação manual na UI
+
+**Cross-cutting constraints**
+- Avaliar prontidão e consentimento por plataforma, com confirmação explícita após reconexão.
+- Preservar rascunhos existentes e manter o preenchimento automático fora da fila de publicação.
 **UI hint**: yes
 **Research flags / Open questions**:
 - Resolve exact "criar vaga revisada" trigger touchpoints before planning (extraction-created pending/needs_review jobs vs admin review save/edit/approve transitions); implement behind an idempotent shared helper.
