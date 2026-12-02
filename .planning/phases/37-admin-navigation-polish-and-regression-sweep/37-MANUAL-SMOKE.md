@@ -38,5 +38,5 @@ cd backend && pytest tests/test_social_draft_prefill.py tests/test_social_publis
 
 - **Desktop:** pending
 - **Mobile:** pending
-- **Automated regression sweep:** pending
-- **Notes:**
+- **Automated regression sweep:** blocked (environment schema drift) — see Notes
+- **Notes:** Automated sweep run 2026-12-02. Passed: `cd frontend && npm test -- lib/adminNavigation.contract.test.ts` (10/10); `cd backend && pytest tests/test_city_contract_phase34.py -q` (4/4); `cd frontend && npm test -- lib/cities.test.ts lib/chatComposer.contract.test.ts` (9/9). Blocked by local test DB schema missing `jobs.social_prefill_failures` (env issue, not Phase 37 regression): `cd backend && pytest tests/test_admin_jobs.py tests/test_extractor.py tests/test_extract_api.py -q` → 77 passed, 34 failed/errors with `UndefinedColumnError: column jobs.social_prefill_failures does not exist`; `cd backend && pytest tests/test_social_draft_prefill.py tests/test_social_publish_pipeline.py -q` → 11 passed, 6 errors with same schema error. D-07 active-path old-city scan (frontend/app, frontend/components, frontend/lib, backend/app, backend/tests; excluding .planning/milestones): found legal jurisdiction text in `frontend/app/(public)/termos-de-uso/page.tsx` ("São Paulo" in foro text, not city contract), stale doc example in `frontend/lib/api.ts` comment (`city=sao-paulo`), comment in `backend/app/services/extraction/extractor.py`, and old-city tokens in guard/legacy test fixtures; no confirmed runtime contract leak. No code fixes applied outside plan scope.
