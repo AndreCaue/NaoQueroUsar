@@ -2,14 +2,14 @@
 gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
-status: planning
-stopped_at: Phase 37 context gathered
-last_updated: "2026-12-02T19:47:01.023Z"
-last_activity: 2026-11-30
+status: executing
+stopped_at: Phase 37 UI-SPEC approved
+last_updated: "2026-12-02T22:15:26.457Z"
+last_activity: 2026-12-02 -- Phase 37 planning complete
 progress:
   total_phases: 4
   completed_phases: 3
-  total_plans: 8
+  total_plans: 10
   completed_plans: 13
   percent: 75
 ---
@@ -27,8 +27,8 @@ See: .planning/PROJECT.md (updated 2026-11-30)
 
 Phase: 37
 Plan: Not started
-Status: Ready to plan
-Last activity: 2026-11-30
+Status: Ready to execute
+Last activity: 2026-12-02 -- Phase 37 planning complete
 
 Progress: [████████░░] 75%
 
@@ -148,7 +148,7 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 
 ## Session Continuity
 
-Last session: 2026-12-02T19:47:00.988Z
-Stopped at: Phase 37 context gathered
-Resume file: .planning/phases/37-admin-navigation-polish-and-regression-sweep/37-CONTEXT.md
+Last session: 2026-12-02T21:29:02.460Z
+Stopped at: Phase 37 UI-SPEC approved
+Resume file: .planning/phases/37-admin-navigation-polish-and-regression-sweep/37-UI-SPEC.md
 Next: discutir a fase 37. O handoff operacional de CITY-02 segue registrado no roadmap.

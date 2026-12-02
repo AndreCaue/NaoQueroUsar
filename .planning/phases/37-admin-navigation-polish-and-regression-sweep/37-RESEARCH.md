@@ -308,22 +308,16 @@ function readFrontendFile(...segments: string[]): string {
 
 **If no unverified critical claims remain:** Core NAV-01 implementation claims are verified by code inspection. Remaining assumptions are discretionary implementation choices.
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Where should the manual smoke checklist live?**
-   - What we know: D-05/D-33 allow phase artifact, verification section, or equivalent. [VERIFIED: CONTEXT.md]
-   - What's unclear: Team preference for file name/location.
-   - Recommendation: Put a short checklist in `37-VERIFICATION.md` during execution/verification or as `37-MANUAL-SMOKE.md` in phase dir; planner should pick one and keep it auditable.
+   - RESOLVED: Use `.planning/phases/37-admin-navigation-polish-and-regression-sweep/37-MANUAL-SMOKE.md` as the phase artifact. This is implemented by `37-02-PLAN.md` Task 1 and matches D-05/D-33.
 
 2. **Should the NAV-01 static guard live as `frontend/lib/*.contract.test.ts` or another lib test name?**
-   - What we know: Vitest includes `lib/**/*.test.ts`; existing contract pattern uses `*.contract.test.ts`. [VERIFIED: vitest.config.ts, chatComposer.contract.test.ts]
-   - What's unclear: Preferred naming.
-   - Recommendation: Use `frontend/lib/adminNavigation.contract.test.ts` (or similar) to match existing contract-test convention.
+   - RESOLVED: Use `frontend/lib/adminNavigation.contract.test.ts`, matching existing Vitest `lib/**/*.test.ts` contract-test convention. This is implemented by `37-01-PLAN.md` Task 1.
 
 3. **Is a new old-city string/slug guard test needed, or do existing Phase 34 guards suffice?**
-   - What we know: D-07 requires guard scope awareness; existing city contract tests already cover canonical contracts and some stale strings. [VERIFIED: cities tests, chatComposer contract, test_city_contract_phase34.py]
-   - What's unclear: Whether there are active runtime/test fixtures outside those scopes with old city/slugs.
-   - Recommendation: Planner should include a small scoped guard (active code/tests, exclude `.planning/milestones`) only if quick scan finds gaps; otherwise cite existing guards as coverage and avoid redundant test.
+   - RESOLVED: Reuse existing Phase 34 guards (`backend/tests/test_city_contract_phase34.py`, `frontend/lib/cities.test.ts`, `frontend/lib/chatComposer.contract.test.ts`) and perform a scoped active-path inspection per D-07 (excluding `.planning/milestones`). Add a new guard only if a real active runtime/test leak is found; record any finding in `37-MANUAL-SMOKE.md` and escalate before expanding scope. This is implemented by `37-02-PLAN.md` Task 2.
 
 ## Environment Availability
 
