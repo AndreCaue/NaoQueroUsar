@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
 status: executing
-stopped_at: Phase 37 UI-SPEC approved
-last_updated: "2026-12-02T22:15:26.457Z"
-last_activity: 2026-12-02 -- Phase 37 planning complete
+stopped_at: Completed 37-01-PLAN.md
+last_updated: "2026-12-02T22:22:20Z"
+last_activity: 2026-12-02 -- Completed 37-01 NAV-01 admin back link
 progress:
   total_phases: 4
   completed_phases: 3
   total_plans: 10
-  completed_plans: 13
-  percent: 75
+  completed_plans: 14
+  percent: 100
 ---
 
 # Project State
@@ -21,14 +21,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-30)
 
 **Core value:** Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos — sem cadastro, sem login, sem fricção.
-**Current focus:** Phase 37 — admin navigation polish and regression sweep
+**Current focus:** Phase 37 — admin-navigation-polish-and-regression-sweep
 
 ## Current Position
 
-Phase: 37
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-12-02 -- Phase 37 planning complete
+Phase: 37 (admin-navigation-polish-and-regression-sweep) — EXECUTING
+Plan: 1 of 2 complete
+Status: Plan 01 complete; ready for Plan 02
+Last activity: 2026-12-02 -- Completed 37-01 NAV-01 admin back link
 
 Progress: [████████░░] 75%
 
@@ -65,7 +65,7 @@ Progress: [████████░░] 75%
 | 34 | 0/TBD | Not started |
 | 35 | 1/1 | Complete |
 | 36 | 5/5 | Complete |
-| 37 | 0/TBD | Not started |
+| 37 | 1/2 | In Progress |
 
 ## Accumulated Context
 
@@ -88,6 +88,7 @@ Recent decisions affecting current work:
 - [Phase 33]: Audit reconciliation closed by objective evidence only: 30-VERIFICATION passed 4/4 (REVW-01, 30-03 commit 9f58c15, history preserved), 32-VERIFICATION passed with 9/9 automated + 32-HUMAN-UAT 4/4, 31-VALIDATION normalized (phase-level evidence, no Nyquist fabrication), REQUIREMENTS 17/17 coherent.
 - [Phase 35]: Salary normalized only on touched write boundaries (admin PUT explicit/omitted semantics, approve, extraction/API persist); no DB backfill and no UI fallback.
 - [v1.6 Roadmap]: 4 phases (34-37), coarse granularity, continuing from Phase 33. All 9 v1.6 requirements mapped (NAV/CITY/SALR/SOCL). Dependency chain: city contract/cleanup -> salary normalization -> social draft auto-prefill/readiness UX -> admin nav polish/regression sweep.
+- [Phase 37]: NAV-01 uses a shared AdminBackToPanelLink (explicit href="/admin", no router.back/history.back, focus-visible min-h-11) rendered above h1 on paste/review/social-posts/integracoes; AdminChrome unchanged and paste page nested main removed.
 
 ### Roadmap Flags (v1.6)
 
@@ -148,7 +149,7 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 
 ## Session Continuity
 
-Last session: 2026-12-02T21:29:02.460Z
-Stopped at: Phase 37 UI-SPEC approved
-Resume file: .planning/phases/37-admin-navigation-polish-and-regression-sweep/37-UI-SPEC.md
-Next: discutir a fase 37. O handoff operacional de CITY-02 segue registrado no roadmap.
+Last session: 2026-12-02T22:22:20Z
+Stopped at: Completed 37-01-PLAN.md
+Resume file: .planning/phases/37-admin-navigation-polish-and-regression-sweep/37-01-SUMMARY.md
+Next: Execute 37-02-PLAN.md (manual smoke checklist and targeted v1.6 regression sweep). O handoff operacional de CITY-02 segue registrado no roadmap.

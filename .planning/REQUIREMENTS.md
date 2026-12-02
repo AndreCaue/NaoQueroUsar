@@ -9,7 +9,7 @@ Requirements for milestone v1.6: Ajustes Admin, Cidades e Social. Each maps to r
 
 ### Admin Navigation
 
-- [ ] **NAV-01**: Admin vê botão/link “Voltar para Painel admin” apontando para `/admin` nas telas `/admin/paste`, `/admin/review`, `/admin/social-posts` e `/admin/integracoes`, com rótulo claro e acessibilidade de teclado/foco visível (sem `router.back()`).
+- [x] **NAV-01**: Admin vê botão/link “Voltar para Painel admin” apontando para `/admin` nas telas `/admin/paste`, `/admin/review`, `/admin/social-posts` e `/admin/integracoes`, com rótulo claro e acessibilidade de teclado/foco visível (sem `router.back()`).
 
 ### Cidades
 
@@ -59,7 +59,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| NAV-01 | Phase 37 | Pending |
+| NAV-01 | Phase 37 | Complete |
 | CITY-01 | Phase 34 | Pending |
 | CITY-02 | Phase 34 | Pending |
 | CITY-03 | Phase 34 | Pending |
@@ -76,4 +76,4 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ---
 *Requirements defined: 2026-11-29*
-*Last updated: 2026-11-29 after v1.6 roadmap creation*
+*Last updated: 2026-12-02 after 37-01 NAV-01 completion*

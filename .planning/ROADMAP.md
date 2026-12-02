@@ -163,7 +163,7 @@ Plans:
 Plans:
 **Wave 1**
 
-- [ ] 37-01-PLAN.md — Shared AdminBackToPanelLink, 4 admin page wiring, NAV-01 contract guard (NAV-01)
+- [x] 37-01-PLAN.md — Shared AdminBackToPanelLink, 4 admin page wiring, NAV-01 contract guard (NAV-01)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
@@ -197,4 +197,4 @@ Plans:
 | 34. City Contract, Cleanup, and Compatibility | v1.6 | 4/4 | Complete   | 2026-11-29 |
 | 35. Salary Default Normalization | v1.6 | 1/1 | Complete | 2026-11-29 |
 | 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 5/5 | Complete | 2026-11-30 |
-| 37. Admin Navigation Polish and Regression Sweep | v1.6 | 0/2 | Planned | - |
+| 37. Admin Navigation Polish and Regression Sweep | v1.6 | 1/2 | In Progress | - |
