@@ -3,10 +3,12 @@
 import { Suspense } from "react";
 
 import { ReviewQueue } from "@/app/admin/review/ReviewQueue";
+import { AdminBackToPanelLink } from "@/components/admin/AdminBackToPanelLink";
 
 export default function Page() {
   return (
     <div>
+      <AdminBackToPanelLink />
       <h1 className="text-[20px] font-semibold leading-tight [overflow-wrap:anywhere] [text-wrap:balance]">
         Revisão de vagas
       </h1>

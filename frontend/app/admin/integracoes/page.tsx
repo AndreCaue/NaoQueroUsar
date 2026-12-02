@@ -1,9 +1,11 @@
 import { Suspense } from "react";
 import { IntegrationsClient } from "@/app/admin/integracoes/IntegrationsClient";
+import { AdminBackToPanelLink } from "@/components/admin/AdminBackToPanelLink";
 
 export default function Page() {
   return (
     <div>
+      <AdminBackToPanelLink />
       <h1 className="text-3xl font-semibold leading-tight tracking-tight">
         Integrações
       </h1>
