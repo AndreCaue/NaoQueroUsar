@@ -197,4 +197,4 @@ Plans:
 | 34. City Contract, Cleanup, and Compatibility | v1.6 | 4/4 | Complete   | 2026-11-29 |
 | 35. Salary Default Normalization | v1.6 | 1/1 | Complete | 2026-11-29 |
 | 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 5/5 | Complete | 2026-11-30 |
-| 37. Admin Navigation Polish and Regression Sweep | v1.6 | 2/2 | Complete   | 2026-12-02 |
+| 37. Admin Navigation Polish and Regression Sweep | v1.6 | 2/2 | Complete    | 2026-12-02 |
