@@ -5,7 +5,7 @@
 **Latest shipped milestone:** v1.5 Integra??o Instagram na Revis?o ? **shipped 2026-11-27** (audit `tech_debt`, 17/17 requirements satisfied, 5/5 phases, 11/11 plans, 17/17 integration, 4/4 E2E flows, no critical blockers; tech debt accepted).
 **Archives:** `.planning/milestones/v1.5-ROADMAP.md`, `.planning/milestones/v1.5-REQUIREMENTS.md`, `.planning/milestones/v1.5-MILESTONE-AUDIT.md`
 
-**v1.6 in progress:** Fase 35 verificada em 2026-11-29 (SALR-01, SALR-02). Fase 36 verificada em 2026-11-30 com prefill de rascunhos, prontidão e consentimento independentes para Facebook e Instagram (SOCL-01, SOCL-02, SOCL-03).
+**v1.6 in progress:** Fases 34-36 verificadas (CITY/SALR/SOCL). Fase 37 executada em 2026-12-02 (NAV-01): link “Voltar para Painel admin” nas 4 telas admin com contrato automatizado; verificação `human_needed` — smoke desktop/mobile e rerun backend em DB migrada pendentes em `37-HUMAN-UAT.md`.
 
 **Previous milestones:**
 
@@ -74,6 +74,7 @@ Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos —
 - ✓ Legenda Instagram editável/preenchida a partir da vaga com contador `N/2200` e bloqueio >2200 — Validated in Phase 30 (REVW-02)
 - ✓ Aviso de >30 hashtags e orientação CTA “link na bio” (links não clicáveis) na legenda Instagram — Validated in Phase 30 (REVW-03)
 - ✓ Preview da imagem exata pretendida para publicação Instagram antes de aprovar/publicar — Validated in Phase 30 (REVW-04)
+- ✓ Navegação admin explícita para `/admin` nas telas `/admin/paste`, `/admin/review`, `/admin/social-posts`, `/admin/integracoes` (label claro, foco visível, sem `router.back()`) — Implemented/automated in Phase 37 (NAV-01; human smoke pending)
 
 ### Active
 
@@ -156,4 +157,4 @@ This document evolves at phase transitions and milestone boundaries.
 
 ---
 
-_Last updated: 2026-11-29 after Phase 35 completion (SALR-01/SALR-02 verified)_
+_Last updated: 2026-12-02 after Phase 37 execution (NAV-01 automated, human smoke pending)_
