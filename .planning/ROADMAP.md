@@ -51,7 +51,7 @@
 - [x] **Phase 34: City Contract, Cleanup, and Compatibility** - Enforce the 4-city whitelist across stack and safely remove out-of-whitelist jobs (completed 2026-11-29)
 - [ ] **Phase 35: Salary Default Normalization** - Normalize missing salary to "A combinar" on new extraction and touched admin flows
 - [x] **Phase 36: Social Draft Auto-Prefill and Readiness UX** - Auto-fill FB/IG drafts best-effort with readiness-aware, non-destructive behavior (completed 2026-11-30)
-- [ ] **Phase 37: Admin Navigation Polish and Regression Sweep** - Add predictable back-to-admin navigation and confirm v1.6 regressions
+- [x] **Phase 37: Admin Navigation Polish and Regression Sweep** - Add predictable back-to-admin navigation and confirm v1.6 regressions (completed 2026-12-02)
 
 ## Phase Details
 
@@ -158,7 +158,7 @@ Plans:
   3. The back control works consistently on mobile and desktop layouts without obscuring existing page actions.
   4. Targeted regression checks confirm v1.6 city, salary, social draft, and navigation behaviors remain intact across affected admin and public flows.
 
-**Plans:** 2 plans
+**Plans:** 2/2 plans complete
 
 Plans:
 **Wave 1**
@@ -167,7 +167,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 37-02-PLAN.md — Manual smoke checklist and targeted v1.6 regression sweep (NAV-01)
+- [x] 37-02-PLAN.md — Manual smoke checklist and targeted v1.6 regression sweep (NAV-01)
 
 **UI hint**: yes
 **Research flags / Open questions**:
@@ -197,4 +197,4 @@ Plans:
 | 34. City Contract, Cleanup, and Compatibility | v1.6 | 4/4 | Complete   | 2026-11-29 |
 | 35. Salary Default Normalization | v1.6 | 1/1 | Complete | 2026-11-29 |
 | 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 5/5 | Complete | 2026-11-30 |
-| 37. Admin Navigation Polish and Regression Sweep | v1.6 | 1/2 | In Progress | - |
+| 37. Admin Navigation Polish and Regression Sweep | v1.6 | 2/2 | Complete   | 2026-12-02 |

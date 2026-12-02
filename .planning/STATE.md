@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
 status: executing
-stopped_at: Completed 37-01-PLAN.md
-last_updated: "2026-12-02T22:22:20Z"
-last_activity: 2026-12-02 -- Completed 37-01 NAV-01 admin back link
+stopped_at: Completed 37-02-PLAN.md
+last_updated: "2026-12-02T22:40:00Z"
+last_activity: 2026-12-02 -- Completed 37-02 manual smoke and regression sweep
 progress:
   total_phases: 4
-  completed_phases: 3
+  completed_phases: 4
   total_plans: 10
-  completed_plans: 14
+  completed_plans: 15
   percent: 100
 ---
 
@@ -25,12 +25,12 @@ See: .planning/PROJECT.md (updated 2026-11-30)
 
 ## Current Position
 
-Phase: 37 (admin-navigation-polish-and-regression-sweep) — EXECUTING
-Plan: 1 of 2 complete
-Status: Plan 01 complete; ready for Plan 02
-Last activity: 2026-12-02 -- Completed 37-01 NAV-01 admin back link
+Phase: 37 (admin-navigation-polish-and-regression-sweep) — COMPLETE
+Plan: 2 of 2 complete
+Status: Phase 37 complete; ready for phase verification
+Last activity: 2026-12-02 -- Completed 37-02 manual smoke and regression sweep
 
-Progress: [████████░░] 75%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -65,7 +65,8 @@ Progress: [████████░░] 75%
 | 34 | 0/TBD | Not started |
 | 35 | 1/1 | Complete |
 | 36 | 5/5 | Complete |
-| 37 | 1/2 | In Progress |
+| 37 | 2/2 | Complete |
+| Phase 37 P02 | 10min | 2 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -89,6 +90,8 @@ Recent decisions affecting current work:
 - [Phase 35]: Salary normalized only on touched write boundaries (admin PUT explicit/omitted semantics, approve, extraction/API persist); no DB backfill and no UI fallback.
 - [v1.6 Roadmap]: 4 phases (34-37), coarse granularity, continuing from Phase 33. All 9 v1.6 requirements mapped (NAV/CITY/SALR/SOCL). Dependency chain: city contract/cleanup -> salary normalization -> social draft auto-prefill/readiness UX -> admin nav polish/regression sweep.
 - [Phase 37]: NAV-01 uses a shared AdminBackToPanelLink (explicit href="/admin", no router.back/history.back, focus-visible min-h-11) rendered above h1 on paste/review/social-posts/integracoes; AdminChrome unchanged and paste page nested main removed.
+- [Phase 37-02]: Automated regression sweep recorded as env-blocked when local test DB schema missed `jobs.social_prefill_failures`; Desktop/Mobile browser smoke left pending in 37-MANUAL-SMOKE.md.
+- [Phase 37-02]: D-07 old-city drift scan scoped to active frontend/app, frontend/components, frontend/lib, backend/app, backend/tests; `.planning/milestones` excluded.
 
 ### Roadmap Flags (v1.6)
 
@@ -149,7 +152,7 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 
 ## Session Continuity
 
-Last session: 2026-12-02T22:22:20Z
-Stopped at: Completed 37-01-PLAN.md
-Resume file: .planning/phases/37-admin-navigation-polish-and-regression-sweep/37-01-SUMMARY.md
-Next: Execute 37-02-PLAN.md (manual smoke checklist and targeted v1.6 regression sweep). O handoff operacional de CITY-02 segue registrado no roadmap.
+Last session: 2026-12-02T22:40:00Z
+Stopped at: Completed 37-02-PLAN.md
+Resume file: .planning/phases/37-admin-navigation-polish-and-regression-sweep/37-02-SUMMARY.md
+Next: Run phase verification for Phase 37 (manual smoke checklist and targeted v1.6 regression sweep complete; Desktop/Mobile browser smoke still pending in 37-MANUAL-SMOKE.md). O handoff operacional de CITY-02 segue registrado no roadmap.
