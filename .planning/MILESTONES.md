@@ -1,5 +1,23 @@
 # Milestones
 
+## v1.6 Ajustes Admin, Cidades e Social (Shipped: 2026-12-03)
+
+**Phases completed:** 5 phases, 12 plans, 14 tasks
+
+**Key accomplishments:**
+
+- Backend canonical contract switched to 4 regional cities with no silent coercion in extraction/intent/admin validation.
+- Public/admin API, fixtures, seeds, and backend tests now enforce the 4-city regional contract with lenient public legacy-city handling and explicit pt-BR admin validation.
+- 4-city frontend whitelist with fixed pt-BR city chips and URL parsing that ignores legacy/unknown city slugs without breaking the public board
+- Deterministic Alembic cleanup removes all out-of-whitelist jobs across statuses with pre/post FK impact evidence and a DB-backed regression test preserving whitelisted rows.
+- Chat composer quick suggestions and placeholder now present only the four supported regional cities in pt-BR, removing São Paulo/BH/Remoto presentation drift
+- Auditable CITY-02 target-environment runbook added to cleanup evidence, with real execution still PENDENTE pending human operator capture
+- Salary write-boundary normalization for admin and extraction paths so touched jobs persist `"A combinar"` when salary is missing, while preserving omitted and explicit non-empty values without backfill.
+- Shared explicit “Voltar para Painel admin” link added above h1 on four admin screens with NAV-01 static contract coverage
+- Auditable NAV-01 desktop/mobile smoke checklist created with targeted v1.6 regression sweep results, D-07 active-path drift scan, and explicit env-blocked backend schema findings
+
+---
+
 ## v1.5 Integração Instagram na Revisão (Shipped: 2026-11-27)
 
 **Phases:** 29–33 (5 phases) | **Plans:** 11 completed | **Tasks:** 27
