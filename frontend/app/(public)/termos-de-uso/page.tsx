@@ -4,7 +4,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Termos de Uso — EmpregaNoix",
   description:
-    "Termos de Uso do EmpregaNoix: divulgação de vagas, responsabilidades do usuário, expiração em 14 dias, limitação de responsabilidade e foro de Americana/SP.",
+    "Entenda as regras de divulgação de vagas no EmpregaNoix, no Facebook e no Instagram e saiba como solicitar a correção ou retirada de uma publicação.",
 };
 
 export default function TermosDeUsoPage() {
@@ -14,7 +14,7 @@ export default function TermosDeUsoPage() {
         Termos de Uso
       </h1>
       <p className="mt-2 text-sm text-fg-muted">
-        Última atualização: 9 de novembro de 2026
+        Última atualização: 3 de dezembro de 2026
       </p>
 
       <div className="mt-8 text-base leading-relaxed text-fg">
@@ -22,14 +22,9 @@ export default function TermosDeUsoPage() {
         <p className="mt-2">
           O site <strong>EmpregaNoix</strong> tem como finalidade exclusiva a
           divulgação de oportunidades de emprego e a facilitação do contato
-          entre candidatos e recrutadores/empresas. O EmpregaNoix não realiza
-          processos seletivos, não intermediaria contratações e não atua como
-          agência de emprego.
-        </p>
-        <p className="mt-4 rounded-md border border-line-strong bg-surface p-4 text-sm leading-relaxed text-fg-muted">
-          Somos apenas meio de divulgação de vagas: não realizamos processos
-          seletivos, não participamos de contratações e não atuamos como agência
-          de emprego.
+          entre candidatos e recrutadores. Você pode consultar as vagas e acessar
+          o contato para se candidatar sem criar conta ou conectar um perfil
+          social. Cada empregador conduz seu processo seletivo e sua contratação.
         </p>
 
         <h2 className="mt-8 text-xl font-semibold text-fg">
@@ -71,7 +66,7 @@ export default function TermosDeUsoPage() {
         </ul>
 
         <h2 className="mt-8 text-xl font-semibold text-fg">
-          4. Publicação de vagas
+          4. Publicação de vagas no site, no Facebook e no Instagram
         </h2>
         <p className="mt-2">
           As vagas são publicadas exclusivamente pela administração do site.
@@ -79,8 +74,27 @@ export default function TermosDeUsoPage() {
           usuários ou empresas.
         </p>
         <p className="mt-2">
-          As vagas permanecem disponíveis por 14 dias e são excluídas de forma
-          definitiva após esse período.
+          Somente o administrador pode autorizar o EmpregaNoix, pela Meta, a
+          divulgar vagas na Página do Facebook que ele administra e na conta
+          profissional do Instagram vinculada a ela. Cabe ao administrador
+          verificar se tem permissão para representar esses canais e divulgar
+          o texto e a imagem escolhidos.
+        </p>
+        <p className="mt-2">
+          Ao aprovar a divulgação, o administrador pode publicar ou agendar
+          um resumo da vaga com link no Facebook ou um card com legenda no
+          Instagram. Ao interagir em cada rede, também se aplicam os{" "}
+          <a href="https://www.facebook.com/terms.php" className="text-accent-soft underline underline-offset-2">Termos do Facebook</a>
+          {" e os "}
+          <a href="https://help.instagram.com/581066165581870" className="text-accent-soft underline underline-offset-2">Termos de Uso do Instagram</a>,
+          respectivamente.
+        </p>
+        <p className="mt-2">
+          As vagas expiram no site após 14 dias. Uma publicação nas redes
+          sociais pode continuar visível depois desse prazo ou após a
+          desconexão da conta. Para pedir a correção ou retirada de uma
+          publicação do EmpregaNoix, envie o link da vaga ou do post e
+          indique a alteração desejada pelo e-mail de contato abaixo.
         </p>
 
         <h2 className="mt-8 text-xl font-semibold text-fg">
@@ -146,8 +160,9 @@ export default function TermosDeUsoPage() {
 
         <h2 className="mt-8 text-xl font-semibold text-fg">10. Contato</h2>
         <p className="mt-2">
-          Dúvidas sobre estes Termos de Uso podem ser enviadas para:{" "}
-          <strong>empreganoix@outlook.com</strong>
+          Para falar com a equipe sobre estes termos ou uma publicação, escreva
+          para{" "}
+          <a href="mailto:empreganoix@outlook.com" className="text-accent-soft underline underline-offset-2">empreganoix@outlook.com</a>.
         </p>
 
         <div className="mt-12 rounded-md border border-line bg-surface p-4 text-sm leading-relaxed text-fg-muted">

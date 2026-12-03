@@ -4,7 +4,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Política de Privacidade — EmpregaNoix",
   description:
-    "Política de Privacidade do EmpregaNoix: quais dados são tratados, base legal, retenção de 14 dias das vagas e direitos do titular sob a LGPD.",
+    "Saiba como o EmpregaNoix trata dados das vagas e da integração com Facebook e Instagram e como solicitar acesso, correção ou exclusão.",
 };
 
 export default function PrivacidadePage() {
@@ -14,7 +14,7 @@ export default function PrivacidadePage() {
         Política de Privacidade
       </h1>
       <p className="mt-2 text-sm text-fg-muted">
-        Última atualização: 9 de novembro de 2026
+        Última atualização: 3 de dezembro de 2026
       </p>
 
       <div className="mt-8 text-base leading-relaxed text-fg">
@@ -30,11 +30,9 @@ export default function PrivacidadePage() {
           2. Quais dados tratamos
         </h2>
         <p className="mt-2">
-          Atualmente, o EmpregaNoix{" "}
-          <strong>
-            não solicita nem coleta dados pessoais de candidatos
-          </strong>{" "}
-          (não há cadastro, envio de currículo ou formulário de candidatura).
+          Você pode consultar vagas sem cadastro e sem conectar uma conta do
+          Facebook ou do Instagram. A candidatura é feita diretamente com o
+          recrutador, pelo contato indicado na vaga.
         </p>
         <p className="mt-2">Os dados tratados são:</p>
         <ul className="mt-2 list-disc space-y-1 pl-5">
@@ -108,6 +106,34 @@ export default function PrivacidadePage() {
         </ul>
 
         <h2 className="mt-8 text-xl font-semibold text-fg">
+          Como usamos Facebook e Instagram
+        </h2>
+        <p className="mt-2">
+          Somente o administrador conecta as redes sociais do EmpregaNoix.
+          Ele autoriza o acesso na Meta e escolhe uma Página do Facebook.
+          Usamos as permissões para listar as Páginas que ele administra,
+          consultar informações da Página selecionada, identificar a conta
+          profissional do Instagram vinculada e publicar vagas nesses canais.
+        </p>
+        <p className="mt-2">
+          Recebemos da Meta o nome e o identificador da Página, o identificador
+          e o nome de usuário da conta do Instagram vinculada, quando disponíveis,
+          e uma credencial de acesso (token). Guardamos o token da Página
+          criptografado no servidor. Registramos o estado da conexão e, para
+          acompanhar cada envio, o status e os identificadores da publicação.
+        </p>
+        <p className="mt-2">
+          Para divulgar uma vaga no Facebook, enviamos à Meta o texto preparado
+          para a Página e o link da vaga. No Instagram, enviamos a legenda e um
+          endereço público de onde a Meta pode carregar a imagem do card.
+          A divulgação usa as contas administradas pelo EmpregaNoix. O uso de
+          dados pela própria Meta está descrito em sua{" "}
+          <a href="https://www.facebook.com/privacy/policy/" className="text-accent-soft underline">
+            Política de Privacidade
+          </a>.
+        </p>
+
+        <h2 className="mt-8 text-xl font-semibold text-fg">
           7. Transferência internacional de dados
         </h2>
         <p className="mt-2">
@@ -133,9 +159,16 @@ export default function PrivacidadePage() {
         </h2>
         <ul className="mt-2 list-disc space-y-1 pl-5">
           <li>
-            <strong>Vagas</strong>: permanecem publicadas por 14 dias contados
+            <strong>Vagas no site</strong>: permanecem publicadas por 14 dias contados
             da data de publicação. Após esse período, são excluídas de forma
             definitiva (hard delete).
+          </li>
+          <li>
+            Ao desconectar a integração no painel, o EmpregaNoix exclui o
+            registro da conta conectada, o token da Página e as seleções de
+            Página pendentes. O administrador também pode revogar a autorização
+            nas configurações da Meta. Publicações já enviadas podem continuar
+            visíveis nas redes após a desconexão ou a expiração da vaga no site.
           </li>
           <li>
             <strong>Dados de navegação e logs técnicos</strong>: mantidos pelo
@@ -169,6 +202,22 @@ export default function PrivacidadePage() {
           <strong>empreganoix@outlook.com</strong>
         </p>
 
+        <h3 id="exclusao-de-dados" className="mt-6 scroll-mt-20 text-lg font-semibold">
+          Como solicitar a exclusão de dados do Facebook ou Instagram
+        </h3>
+        <p className="mt-2">
+          Escreva para{" "}
+          <a href="mailto:empreganoix@outlook.com" className="text-accent-soft underline">
+            empreganoix@outlook.com
+          </a>{" "}
+          com o assunto “Exclusão de dados Meta”. Indique a Página, o perfil
+          ou o link da publicação e quais dados deseja excluir. Basta informar
+          o necessário para localizar o registro, sem enviar senhas ou tokens.
+          Se seus dados aparecem em uma vaga divulgada nas redes, você também
+          pode usar esse canal para pedir a remoção da postagem. A administração
+          poderá confirmar sua relação com os dados e responderá por e-mail.
+        </p>
+
         <h2 className="mt-8 text-xl font-semibold text-fg">11. Segurança</h2>
         <p className="mt-2">
           Adotamos medidas técnicas e organizacionais razoáveis para proteger
@@ -199,6 +248,9 @@ export default function PrivacidadePage() {
             responsabilizamos por interações entre candidatos e empresas.
           </p>
         </div>
+        <p className="mt-4">
+          <Link href="/termos-de-uso" className="text-accent-soft underline">Termos de Uso</Link>
+        </p>
         <p className="mt-3 text-xs text-fg-muted/80">
           <Link
             href="/admin/login"
