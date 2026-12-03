@@ -5,10 +5,9 @@ Validates the cleanup contract on the test database:
 - in-whitelist jobs are preserved
 - FK cascades remove dependent social rows for deleted jobs
 
-Note: This test executes the same deterministic DELETE statement used by the
-Alembic migration (0009_city_whitelist_cleanup_34.py). It does not run full
-`alembic upgrade` inside the pytest transaction; migration structure/markers are
-covered by static assertions and the migration file itself.
+Note: This test executes the same deterministic DELETE logic used by the
+Alembic migration (0009_city_whitelist_cleanup_34.py). The migration uses
+parameterized SQL with SQLAlchemy ``bindparam(expanding=True)`` for NOT IN.
 """
 
 from __future__ import annotations
@@ -22,7 +21,6 @@ from app.models.job import Job, JobStatus
 from app.models.social_media_asset import SocialMediaAsset
 from app.models.social_post import SocialPost, SocialPostStatus
 
-WHITELIST = ("Americana", "Nova Odessa", "Santa Bárbara d'Oeste", "Sumaré")
 OUTSIDE_WHITELIST_SQL = (
     "city NOT IN ('Americana', 'Nova Odessa', 'Santa Bárbara d''Oeste', 'Sumaré')"
 )
@@ -55,7 +53,7 @@ async def test_city_cleanup_removes_out_of_whitelist_all_statuses_and_preserves_
     # Out-of-whitelist across statuses (includes Remoto, D-04/D-08).
     sao_paulo = _make_job(
         title="Vaga SP publicada",
-        city="São Paulo",
+        city="Sao Paulo",
         status=JobStatus.published,
     )
     rio = _make_job(
@@ -64,12 +62,12 @@ async def test_city_cleanup_removes_out_of_whitelist_all_statuses_and_preserves_
         status=JobStatus.pending,
     )
     bh = _make_job(
-        title="Vaga BH revisão",
+        title="Vaga BH revisao",
         city="Belo Horizonte",
         status=JobStatus.needs_review,
     )
     remoto = _make_job(
-        title="Vaga Remoto inválida",
+        title="Vaga Remoto invalida",
         city="Remoto",
         status=JobStatus.invalid,
     )
@@ -159,15 +157,84 @@ async def test_city_cleanup_removes_out_of_whitelist_all_statuses_and_preserves_
     assert social_assets_remaining == 0
 
 
+@pytest.mark.asyncio
+async def test_city_cleanup_preserves_all_four_whitelisted_cities_including_santa_barbara(db_session):
+    """Regression: parametrized NOT IN with expanding must handle all 4 canonical names, including apostrophe."""
+    jobs = [
+        _make_job(title="A", city="Americana", status=JobStatus.published),
+        _make_job(title="B", city="Nova Odessa", status=JobStatus.pending),
+        _make_job(title="C", city="Santa Bárbara d'Oeste", status=JobStatus.needs_review),
+        _make_job(title="D", city="Sumaré", status=JobStatus.invalid),
+        _make_job(title="Outside", city="Campinas", status=JobStatus.published),
+    ]
+    db_session.add_all(jobs)
+    await db_session.flush()
+
+    await db_session.execute(text(DELETE_OUTSIDE_WHITELIST_SQL))
+    await db_session.flush()
+
+    remaining_cities = set((await db_session.scalars(select(Job.city))).all())
+    assert remaining_cities == {"Americana", "Nova Odessa", "Santa Bárbara d'Oeste", "Sumaré"}
+
+
+@pytest.mark.asyncio
+async def test_city_cleanup_migration_style_queries_with_expanding_param(db_session):
+    """Regression: all migration-style NOT IN :whitelist queries must work with bindparam expanding."""
+    from sqlalchemy import bindparam
+
+    whitelist = ("Americana", "Nova Odessa", "Santa Bárbara d'Oeste", "Sumaré")
+    jobs = [
+        _make_job(title="SP", city="Sao Paulo", status=JobStatus.published),
+        _make_job(title="SB", city="Santa Bárbara d'Oeste", status=JobStatus.published),
+        _make_job(title="Remoto", city="Remoto", status=JobStatus.pending),
+    ]
+    db_session.add_all(jobs)
+    await db_session.flush()
+
+    # PRE-style query (same as migration)
+    total_outside = int(
+        (
+            await db_session.scalar(
+                text(
+                    "SELECT COUNT(*)::int FROM jobs WHERE city NOT IN :whitelist"
+                ).bindparams(bindparam("whitelist", expanding=True)),
+                {"whitelist": whitelist},
+            )
+        )
+        or 0
+    )
+    assert total_outside == 2  # Sao Paulo + Remoto
+
+    # POST-style distinct outside
+    rows = (
+        await db_session.execute(
+            text(
+                "SELECT DISTINCT city FROM jobs WHERE city NOT IN :whitelist ORDER BY city"
+            ).bindparams(bindparam("whitelist", expanding=True)),
+            {"whitelist": whitelist},
+        )
+    ).mappings().all()
+    outside_cities = [r["city"] for r in rows]
+    assert "Sao Paulo" in outside_cities
+    assert "Remoto" in outside_cities
+    assert "Santa Bárbara d'Oeste" not in outside_cities
+
+
+
+
 def test_city_cleanup_migration_file_contains_required_markers():
     assert MIGRATION_PATH.exists(), f"Missing migration: {MIGRATION_PATH}"
     content = MIGRATION_PATH.read_text(encoding="utf-8")
 
-    assert "DELETE FROM jobs WHERE city NOT IN" in content
-    assert "'Americana'" in content
-    assert "'Nova Odessa'" in content
-    assert "Santa Bárbara d''Oeste" in content
-    assert "'Sumaré'" in content
+    assert "DELETE FROM jobs" in content
+    assert "city NOT IN :whitelist" in content
+    assert "OUTSIDE_WHITELIST" in content
+    assert "bindparam" in content
+    assert "expanding=True" in content
+    assert '"Americana"' in content or "'Americana'" in content
+    assert '"Nova Odessa"' in content or "'Nova Odessa'" in content
+    assert "Santa Bárbara d'Oeste" in content
+    assert "Sumaré" in content
     assert "[CITY-34 CLEANUP PRE]" in content
     assert "[CITY-34 CLEANUP POST]" in content
     assert "downgrade" in content

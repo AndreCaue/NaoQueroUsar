@@ -29,7 +29,7 @@
 .EXAMPLE
   $env:CRON_SECRET = "<CRON_SECRET>"
   powershell -ExecutionPolicy Bypass -File scripts\verify-deploy.ps1 `
-    -FrontendUrl https://empreganoix.vercel.app `
+    -FrontendUrl https://empreganoix.com.br `
     -BackendUrl  https://empreganoix.onrender.com
 #>
 param(

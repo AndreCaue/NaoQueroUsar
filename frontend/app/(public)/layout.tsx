@@ -7,11 +7,15 @@ import { getDonationUrl } from "@/lib/publicEnv";
 import "./public.css";
 import Image from "next/image";
 
+const SITE_URL =
+  process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "") ||
+  "https://empreganoix.com.br";
+
 export const metadata: Metadata = {
   title: "EmpregaNoix — Vagas sem cadastro",
   description:
     "Encontre vagas e o contato para se candidatar em segundos. Sem conta, sem login e sem burocracia.",
-  metadataBase: new URL("https://empreganoix.vercel.app"),
+  metadataBase: new URL(SITE_URL),
   icons: {
     icon: "/icon.svg",
   },
@@ -19,7 +23,7 @@ export const metadata: Metadata = {
     title: "EmpregaNoix — Vagas sem cadastro",
     description:
       "Encontre vagas e o contato para se candidatar em segundos. Sem conta, sem login e sem burocracia.",
-    url: "https://empreganoix.vercel.app",
+    url: SITE_URL,
   },
 };
 
