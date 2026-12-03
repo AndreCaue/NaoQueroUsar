@@ -14,7 +14,7 @@ Requirements for milestone v1.6: Ajustes Admin, Cidades e Social. Each maps to r
 ### Cidades
 
 - [x] **CITY-01**: Whitelist de cidades restrita a `Santa Bárbara d'Oeste`, `Americana`, `Sumaré`, `Nova Odessa` em toda a stack (canônico backend, extração/normalização, validação admin/schemas, opções/filtros frontend, intent/chat e testes/fixtures afetados).
-- [ ] **CITY-02**: Vagas existentes fora da nova whitelist são removidas pelo caminho mais simples e seguro (operação determinística, com awareness de FKs/cascatas), com evidência auditável de contagem/critério.
+- [x] **CITY-02**: Vagas existentes fora da nova whitelist são removidas pelo caminho mais simples e seguro (operação determinística, com awareness de FKs/cascatas), com evidência auditável de contagem/critério.
 - [x] **CITY-03**: Cidade fora da whitelist não é coercida silenciosamente; extração/admin retorna estado de revisão/erro de validação claro em pt-BR conforme o fluxo.
 
 ### Salário
@@ -61,7 +61,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 |-------------|-------|--------|
 | NAV-01 | Phase 37 | Complete |
 | CITY-01 | Phase 34 | Complete |
-| CITY-02 | Phase 38 | Pending |
+| CITY-02 | Phase 38 | Complete |
 | CITY-03 | Phase 34 | Complete |
 | SALR-01 | Phase 35 | Complete |
 | SALR-02 | Phase 35 | Complete |
@@ -76,4 +76,4 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ---
 *Requirements defined: 2026-11-29*
-*Last updated: 2026-12-02 after 37-01 NAV-01 completion*
+*Last updated: 2026-12-03 after Phase 38 CITY-02 completion*

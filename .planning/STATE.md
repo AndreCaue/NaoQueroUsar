@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
-status: in_progress
-stopped_at: Gap closure phase 38 created from v1.6 audit
-last_updated: "2026-12-03T00:00:00Z"
+status: completed
+stopped_at: Phase 38 complete (CITY-02 operational cleanup evidenced and reconciled)
+last_updated: "2026-12-03T13:12:00Z"
 last_activity: 2026-12-03
 progress:
   total_phases: 5
-  completed_phases: 4
+  completed_phases: 5
   total_plans: 10
-  completed_plans: 15
-  percent: 80
+  completed_plans: 17
+  percent: 100
 ---
 
 # Project State
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-11-30)
 ## Current Position
 
 Phase: 38
-Plan: Not started
-Status: Gap closure phase created; ready for `/gsd-plan-phase 38`
+Plan: 02 (Complete)
+Status: Complete — CITY-02 operational cleanup evidenced and reconciled; ready for /gsd-audit-milestone
 Last activity: 2026-12-03
 
-Progress: [████████░░] 80%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -66,7 +66,7 @@ Progress: [████████░░] 80%
 | 35 | 1/1 | Complete |
 | 36 | 5/5 | Complete |
 | 37 | 2/2 | Complete |
-| 38 | 0/TBD | Not started |
+| 38 | 2/2 | Complete |
 | Phase 37 P02 | 10min | 2 tasks | 1 files |
 
 ## Accumulated Context
@@ -107,7 +107,7 @@ None.
 
 ### Blockers/Concerns
 
-- **Phase 34 CITY-02 operational handoff:** PENDENTE execu��o real no ambiente alvo; n�o bloqueia fechamento do milestone v1.6 (D-21), mas fechamento operacional CITY-02 exige evid�ncia real em 34-CLEANUP-EVIDENCE.md (PRE/POST, contagens por cidade/status, Remoto, impacto social, ambiente, timestamp UTC, operador; remaining_outside_whitelist=0).
+- **Phase 34 CITY-02 operational handoff:** RESOLVED by Phase 38 (2026-12-03) — -CLEANUP-EVIDENCE.md\ populated with real target-env \lembic upgrade head\ PRE/POST logs (\	otal_outside_whitelist=30\, emaining_outside_whitelist=0\, \deletion_complete=true\), -08-SUMMARY.md\ created, and \	est_city_cleanup_migration_phase34.py\ passing ( passed\).
 - **Phase 34 gap-replan decision-coverage override (2026-11-29):** `--gaps` replan criou apenas 34-07/34-08 para gaps remanescentes. Gate 13a reportou 0/25 D-NN citados porque D-01..D-16/D-24/D-25 foram implementados nos planos 34-01..34-06; D-17..D-23 são decisões de handoff/gap parcialmente referenciadas por contexto. Usuário optou por "Proceed anyway"; verify-phase pode re-superficiar.
 - **v1.6 open decisions:** Exact "criar vaga revisada" trigger touchpoints; FB auto-fill generation mode (template preferred vs LLM with strict budget); FB not-ready contract interaction with `publish_enabled`/approve flow; city cleanup FK audit and pre-count/export evidence; salary `exclude_unset`/partial update semantics.
 - **v1.5 open decisions (carry-over, out of v1.6 scope unless pulled in):** Image origin, card format/storage/serving, image generation strategy, and token renewal/alert strategy.
@@ -153,7 +153,7 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 
 ## Session Continuity
 
-Last session: 2026-12-03T00:00:00Z
-Stopped at: Created Phase 38 gap closure from v1.6-MILESTONE-AUDIT.md
+Last session: 2026-12-03T13:12:00Z
+Stopped at: Phase 38 complete (38-01 and 38-02 executed)
 Resume file: .planning/v1.6-MILESTONE-AUDIT.md
-Next: `/gsd-plan-phase 38` to plan CITY-02 cleanup evidence & operational closure. After phase 38 completes, run `/gsd-audit-milestone` before `/gsd-complete-milestone 1.6`.
+Next: Run `/gsd-audit-milestone` to confirm 9/9 v1.6 requirements satisfied before `/gsd-complete-milestone 1.6`.

@@ -52,7 +52,7 @@
 - [x] **Phase 35: Salary Default Normalization** - Normalize missing salary to "A combinar" on new extraction and touched admin flows (completed 2026-11-29)
 - [x] **Phase 36: Social Draft Auto-Prefill and Readiness UX** - Auto-fill FB/IG drafts best-effort with readiness-aware, non-destructive behavior (completed 2026-11-30)
 - [x] **Phase 37: Admin Navigation Polish and Regression Sweep** - Add predictable back-to-admin navigation and confirm v1.6 regressions (completed 2026-12-02)
-- [ ] **Phase 38: CITY-02 Cleanup Evidence & Operational Closure** - Execute target-environment city cleanup and capture auditable evidence to close CITY-02
+- [x] **Phase 38: CITY-02 Cleanup Evidence & Operational Closure** - Execute target-environment city cleanup and capture auditable evidence to close CITY-02 (completed 2026-12-03)
 
 ## Phase Details
 
@@ -69,7 +69,7 @@
   4. Automated tests and fixtures covering city normalization, filters, intent/chat, and extraction reflect only the 4-city whitelist.
 
 **Plans**: TBD
-**Operational handoff:** CITY-02 cleanup migration/test ready; target-environment execution evidence still PENDENTE in `34-CLEANUP-EVIDENCE.md` (D-18/D-21/D-22).
+**Operational handoff:** CLOSED (2026-12-03) — target-environment `alembic upgrade head` executed and evidence captured in `34-CLEANUP-EVIDENCE.md` and `34-08-SUMMARY.md` (`remaining_outside_whitelist=0`, `deletion_complete=true`).
 **UI hint**: yes
 **Research flags / Open questions**:
 
@@ -189,11 +189,12 @@ Plans:
   3. Gap-closure artifacts reconcile the Phase 34 handoff (`34-08-PLAN.md` has no SUMMARY) and update planning state/traceability for CITY-02 closure.
   4. A targeted re-verification/audit can confirm CITY-02 as satisfied with objective evidence.
 
-**Plans:** 0/TBD plans
+**Plans:** 2/2 plans complete
 
 Plans:
 
-- [ ] TBD (run `/gsd-plan-phase 38`)
+- [x] 38-01-PLAN.md — Pre-flight migration/test fix, target-env alembic upgrade head checkpoint, and 34-CLEANUP-EVIDENCE.md capture (CITY-02)
+- [x] 38-02-PLAN.md — Post-cleanup DB test verification, 34-08-SUMMARY.md closure, and REQUIREMENTS/STATE/ROADMAP reconciliation (CITY-02)
 
 ## Progress
 
@@ -218,4 +219,4 @@ Plans:
 | 35. Salary Default Normalization | v1.6 | 1/1 | Complete | 2026-11-29 |
 | 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 5/5 | Complete | 2026-11-30 |
 | 37. Admin Navigation Polish and Regression Sweep | v1.6 | 2/2 | Complete    | 2026-12-02 |
-| 38. CITY-02 Cleanup Evidence & Operational Closure | v1.6 | 0/TBD | Not started | - |
+| 38. CITY-02 Cleanup Evidence & Operational Closure | v1.6 | 2/2 | Complete | 2026-12-03 |

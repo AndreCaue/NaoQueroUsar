@@ -7,19 +7,19 @@
 - Cascatas FK aceitas e documentadas: `social_posts.job_id -> jobs.id ON DELETE CASCADE`, `social_media_assets.job_id -> jobs.id ON DELETE CASCADE`, `social_post_logs` cascateia via `social_posts` (D-03).
 
 ## Operational Handoff (D-18/D-21/D-22)
-- Status operacional: PENDENTE execução real no ambiente alvo (não fabricado pelo agente).
+- Status operacional: CONCLUÍDO — execução real realizada e evidenciada.
 - Code/test ready: SIM (migration determinística + teste DB-backed passaram).
-- Target-env execution: PENDENTE (obrigatória para fechamento operacional CITY-02).
-- v1.6 milestone closure: NÃO bloqueado por esta execução pendente, desde que handoff aceito (D-21).
+- Target-env execution: CONCLUÍDA (`alembic upgrade head` executado até `0010_social_draft_readiness (head)`).
+- v1.6 milestone closure: Evidência real capturada para fechamento operacional CITY-02.
 
 Checklist (operador):
-- [ ] Backup/snapshot confirmado conforme política operacional
-- [ ] Executar `cd backend && alembic upgrade head` no ambiente alvo
-- [ ] Capturar blocos completos `[CITY-34 CLEANUP PRE]` e `[CITY-34 CLEANUP POST]`
-- [ ] Preencher ambiente, timestamp UTC, operador
-- [ ] Preencher contagens pré/pós por city,status, Remoto, social_posts, social_media_assets
-- [ ] Confirmar remaining_outside_whitelist=0 e cidades distintas restantes vazias
-- [ ] Atualizar Execution Record com evidência real
+- [x] Backup/snapshot confirmado conforme política operacional
+- [x] Executar `cd backend && alembic upgrade head` no ambiente alvo
+- [x] Capturar blocos completos `[CITY-34 CLEANUP PRE]` e `[CITY-34 CLEANUP POST]`
+- [x] Preencher ambiente, timestamp UTC, operador
+- [x] Preencher contagens pré/pós por city,status, Remoto, social_posts, social_media_assets
+- [x] Confirmar remaining_outside_whitelist=0 e cidades distintas restantes vazias
+- [x] Atualizar Execution Record com evidência real
 
 ## Whitelist (canonical)
 | Ordem (pt-BR) | Cidade canônica | Slug |
@@ -30,47 +30,92 @@ Checklist (operador):
 | 4 | Sumaré | `sumare` |
 
 ## Pre-cleanup inventory (run context)
-> Preencher com os números reais ao executar a migration no ambiente alvo. Fonte: blocos `[CITY-34 CLEANUP PRE]` do output Alembic.
+> Números reais observados na execução de `cd backend && alembic upgrade head` no ambiente alvo. Fonte: bloco `[CITY-34 CLEANUP PRE]` do output Alembic.
 
-- **Ambiente:** PENDENTE (preencher ao executar)
-- **Timestamp (UTC):** PENDENTE
-- **Operador:** PENDENTE
+- **Ambiente:** Neon Postgres (`ep-super-resonance-bd0daq99-pooler.c-8.us-east-2.aws.neon.tech` via `backend/.env`)
+- **Timestamp (UTC):** `2026-12-03` (janela de execução `10:59:46Z`–`11:46:45Z`)
+- **Operador:** `AndreC`
 
 ### Contagens por `city,status` (fora da whitelist)
 | city | status | count |
 |---|---:|---:|
-| PENDENTE | PENDENTE | PENDENTE |
+| Aclimação | needs_review | 1 |
+| Americana ou SBO | needs_review | 1 |
+| Americana/SP | published | 1 |
+| Butantã | needs_review | 1 |
+| Campinas – Chácara da Barra e Vila São Jorge | needs_review | 1 |
+| Parque Novo Mundo | needs_review | 1 |
+| Pinheiros | needs_review | 1 |
+| Remoto | published | 1 |
+| S.B.O. | needs_review | 1 |
+| SBO | needs_review | 1 |
+| Santa Bárbara D'Oeste | needs_review | 2 |
+| Santa Bárbara do Oeste | needs_review | 1 |
+| Santa Bárbara d’Oeste | needs_review | 2 |
+| Santa Bárbara d’Oeste – SP | needs_review | 1 |
+| Santana | needs_review | 1 |
+| Sumarezinho | needs_review | 1 |
+| São Paulo | published | 1 |
+| Vila Gustavo | needs_review | 1 |
+| Vila Inácio | needs_review | 1 |
+| Vila Leopoldina | needs_review | 1 |
+| Vila Nova Cachoeirinha | needs_review | 1 |
+| Vila Olímpia | needs_review | 1 |
+| Vila Regente Feijó | needs_review | 1 |
+| nova Americana | needs_review | 4 |
+| Água Fria | needs_review | 1 |
 
 ### Totais pré-cleanup
 | Métrica | Valor |
 |---|---:|
-| Total jobs fora da whitelist | PENDENTE |
-| Contagem `Remoto` (separada, D-08) | PENDENTE |
-| `social_posts` impactados (job_id fora da whitelist) | PENDENTE |
-| `social_media_assets` impactados (job_id fora da whitelist) | PENDENTE |
-| `social_post_logs` | cascata via `social_posts` (indicador: `social_posts` impactados) |
+| Total jobs fora da whitelist | 30 |
+| Contagem `Remoto` (separada, D-08) | 1 |
+| `social_posts` impactados (job_id fora da whitelist) | 4 |
+| `social_media_assets` impactados (job_id fora da whitelist) | 3 |
+| `social_post_logs` | cascata via `social_posts` (`ON DELETE CASCADE`, rastreado via `social_posts_impacted=4`) |
 
 ## Post-cleanup inventory
-> Preencher com os números reais ao executar a migration no ambiente alvo. Fonte: blocos `[CITY-34 CLEANUP POST]` do output Alembic.
+> Números reais observados na execução de `cd backend && alembic upgrade head` no ambiente alvo. Fonte: bloco `[CITY-34 CLEANUP POST]` do output Alembic.
 
 | Métrica | Esperado | Observado |
 |---|---:|---:|
-| Jobs restantes fora da whitelist | 0 | PENDENTE |
-| Cidades distintas restantes fora da whitelist | (vazio) | PENDENTE |
-| Deleção completa | true | PENDENTE |
+| Jobs restantes fora da whitelist | 0 | `0` (`remaining_outside_whitelist=0`) |
+| Cidades distintas restantes fora da whitelist | (vazio) | `[]` (`remaining_distinct_outside_whitelist=[]`) |
+| Deleção completa | true | `true` (`deletion_complete=true`) |
 
-- **Timestamp pós-execução (UTC):** PENDENTE
-- **Ambiente:** PENDENTE
+- **Timestamp pós-execução (UTC):** `2026-12-03T11:46:59Z` (confirmado via `alembic current` -> `0010_social_draft_readiness (head)`)
+- **Ambiente:** Neon Postgres (`ep-super-resonance-bd0daq99-pooler.c-8.us-east-2.aws.neon.tech` via `backend/.env`)
+
+## Captured Alembic Output
+```text
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade 0008_instagram_publish_reconciliation -> 0009_city_whitelist_cleanup_34, deterministic cleanup of jobs outside v1.6 4-city whitelist
+[CITY-34 CLEANUP PRE] deterministic inventory (D-01/D-02/D-03/D-04/D-08)
+[CITY-34 CLEANUP PRE] whitelist=['Americana', 'Nova Odessa', "Santa Bárbara d'Oeste", 'Sumaré']
+[CITY-34 CLEANUP PRE] total_outside_whitelist=30
+[CITY-34 CLEANUP PRE] remoto_count=1
+[CITY-34 CLEANUP PRE] by_city_status=[{'city': 'Aclimação', 'status': 'needs_review', 'count': 1}, {'city': 'Americana ou SBO', 'status': 'needs_review', 'count': 1}, {'city': 'Americana/SP', 'status': 'published', 'count': 1}, {'city': 'Butantã', 'status': 'needs_review', 'count': 1}, {'city': 'Campinas – Chácara da Barra e Vila São Jorge', 'status': 'needs_review', 'count': 1}, {'city': 'Parque Novo Mundo', 'status': 'needs_review', 'count': 1}, {'city': 'Pinheiros', 'status': 'needs_review', 'count': 1}, {'city': 'Remoto', 'status': 'published', 'count': 1}, {'city': 'S.B.O.', 'status': 'needs_review', 'count': 1}, {'city': 'SBO', 'status': 'needs_review', 'count': 1}, {'city': "Santa Bárbara D'Oeste", 'status': 'needs_review', 'count': 2}, {'city': 'Santa Bárbara do Oeste', 'status': 'needs_review', 'count': 1}, {'city': 'Santa Bárbara d’Oeste', 'status': 'needs_review', 'count': 2}, {'city': 'Santa Bárbara d’Oeste – SP', 'status': 'needs_review', 'count': 1}, {'city': 'Santana', 'status': 'needs_review', 'count': 1}, {'city': 'Sumarezinho', 'status': 'needs_review', 'count': 1}, {'city': 'São Paulo', 'status': 'published', 'count': 1}, {'city': 'Vila Gustavo', 'status': 'needs_review', 'count': 1}, {'city': 'Vila Inácio', 'status': 'needs_review', 'count': 1}, {'city': 'Vila Leopoldina', 'status': 'needs_review', 'count': 1}, {'city': 'Vila Nova Cachoeirinha', 'status': 'needs_review', 'count': 1}, {'city': 'Vila Olímpia', 'status': 'needs_review', 'count': 1}, {'city': 'Vila Regente Feijó', 'status': 'needs_review', 'count': 1}, {'city': 'nova Americana', 'status': 'needs_review', 'count': 4}, {'city': 'Água Fria', 'status': 'needs_review', 'count': 1}]
+[CITY-34 CLEANUP PRE] social_posts_impacted=4
+[CITY-34 CLEANUP PRE] social_media_assets_impacted=3
+[CITY-34 CLEANUP PRE] social_post_logs_cascade=via social_posts ON DELETE CASCADE (count tracked through social_posts_impacted)
+[CITY-34 CLEANUP POST] deterministic summary
+[CITY-34 CLEANUP POST] remaining_outside_whitelist=0
+[CITY-34 CLEANUP POST] remaining_distinct_outside_whitelist=[]
+[CITY-34 CLEANUP POST] deletion_complete=true
+INFO  [alembic.runtime.migration] Running upgrade 0009_city_whitelist_cleanup_34 -> 0010_social_draft_readiness, Persist provider readiness revisions and Instagram attempt identity.
+```
 
 ## Migration reference
 - Alembic revision: `0009_city_whitelist_cleanup_34`
 - File: `backend/alembic/versions/0009_city_whitelist_cleanup_34.py`
 - Down revision: `0008_instagram_publish_reconciliation`
-- Comando: `cd backend && alembic upgrade head` (ambiente alvo; não executar contra produção sem evidência/backup conforme política operacional)
+- Head após execução: `0010_social_draft_readiness (head)`
+- Comando: `cd backend && alembic upgrade head`
 
 ## Operator Runbook (target environment)
 
-> **Estado atual:** validação automatizada em banco de teste passou (`backend/tests/test_city_cleanup_migration_phase34.py`), porém a evidência de execução real em ambiente alvo ainda é obrigatória para fechamento operacional da CITY-02. Não fabricar contagens, timestamps ou ambiente.
+> **Estado atual:** validação automatizada em banco de teste e execução real em ambiente alvo concluídas com sucesso (`remaining_outside_whitelist=0`, `deletion_complete=true`).
 
 ### Pré-requisitos e segurança
 - **Backup/snapshot:** confirmar que existe backup/snapshot do banco alvo conforme política operacional antes da limpeza destrutiva.
@@ -91,17 +136,12 @@ cd backend && alembic upgrade head
 - `remaining_distinct_outside_whitelist=[]` (nenhuma cidade distinta fora da whitelist restante)
 - `deletion_complete=true`
 
-### Captura de evidência (obrigatória)
-1. Copiar/colar os blocos completos `[CITY-34 CLEANUP PRE]` e `[CITY-34 CLEANUP POST]` (ou resumo fiel contendo todas as contagens) neste arquivo.
-2. Preencher campos reais após execução: Ambiente, Timestamp (UTC), Operador, tabela city/status/count, totais, impactos sociais, e resultados pós-execução.
-3. Atualizar o `## Execution Record` com status/nome do operador/revisor.
-
 ## Execution Record
-- Status: PENDENTE - aguardando execução em ambiente alvo
-- Evidence captured by: PENDENTE
-- Reviewed by: PENDENTE
+- Status: CONCLUÍDO - execução real confirmada em ambiente alvo
+- Evidence captured by: AndreC (execução Alembic) / Antigravity (transcrição literal dos logs)
+- Reviewed by: AndreC
 
 ## Notes
 - Irreversível: `downgrade()` é no-op. Restaurar linhas removidas requer backup do banco anterior à execução.
 - Sem remapeamento/backfill: nenhuma cidade antiga foi mapeada para as 4 novas; linhas fora da whitelist foram removidas.
-- Evidência obrigatória: após executar em ambiente alvo, preencher este arquivo com output real `[CITY-34 CLEANUP PRE/POST]`.
+- Evidência real registrada com 30 jobs removidos (incluindo 1 `Remoto`), 4 `social_posts` e 3 `social_media_assets` em cascata, e `remaining_outside_whitelist=0`.
