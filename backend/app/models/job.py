@@ -85,4 +85,5 @@ class Job(Base):
         Index("ix_jobs_status", "status"),
         Index("ix_jobs_expires_at", "expires_at"),
         Index("ix_jobs_created_at", "created_at"),
+        Index("ix_jobs_city", "city"),
     )
