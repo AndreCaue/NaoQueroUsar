@@ -28,6 +28,19 @@
 - Preenchimento automático de rascunhos de postagem Facebook e Instagram ao extrair/criar vaga revisada, respeitando prontidão de cada plataforma (rascunho mantido; desabilitado com tag/indicador quando não pronto)
 - Salário ausente preenchido com “A combinar” na extração de novas vagas e ao editar/salvar/revisar (sem backfill em vagas existentes)
 
+---
+
+## Current Milestone: v1.7 Chatbot Revisão e Melhoria
+
+**Goal:** Revisar e melhorar o chatbot público de busca de vagas, tornando-o mais user-friendly com melhorias na extração, interface e experiência do candidato.
+
+**Target features:**
+- Melhorar extração LLM de vagas de texto desestruturado (WhatsApp/Telegram)
+- Melhorar interface do chat no board público
+- Adicionar mais indicadores de limitação/expected behavior
+- Melhorar classificação de cidade e intenção
+- UX improvements na experiência de chat
+
 ## What This Is
 
 Plataforma pública de busca de emprego cujo diferencial é eliminar a burocracia de cadastro: qualquer pessoa vê as vagas e o contato **sem criar conta, sem login e sem etapas intermediárias**. Um board enxuto, dark mode e mobile-first, curado manualmente por um único administrador (o master), que transforma textos brutos de grupos de vagas em cards estruturados.
@@ -78,7 +91,11 @@ Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos —
 
 ### Active
 
-None yet — defining v1.6 requirements.
+- [ ] **CHB-01**: Melhorar extração LLM de vagas de texto desestruturado (Whitelist Cities + normalized parsing)
+- [ ] **CHB-02**: Melhorar interface do chat no board público (mobile-first, UX improvements)
+- [ ] **CHB-03**: Adicionar indicadores de limitação e expected behavior ao chat
+- [ ] **CHB-04**: Melhorar classificação de cidade e intenção do usuário
+- [ ] **CHB-05**: UX improvements na experiência de chat (conversa natural, feedback)
 
 ### Out of Scope
 
@@ -157,4 +174,4 @@ This document evolves at phase transitions and milestone boundaries.
 
 ---
 
-_Last updated: 2026-12-02 after Phase 37 execution (NAV-01 automated, human smoke pending)_
+_Last updated: 2026-12-03 after Milestone v1.6 completion and Milestone v1.7 started (Chatbot Revisão e Melhoria)_

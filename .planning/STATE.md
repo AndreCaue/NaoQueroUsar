@@ -1,36 +1,34 @@
 ---
 gsd_state_version: 1.0
-milestone: v1.6
-milestone_name: Ajustes Admin, Cidades e Social
-status: completed
-stopped_at: Phase 38 complete (CITY-02 operational cleanup evidenced and reconciled)
-last_updated: "2026-12-03T13:12:00Z"
-last_activity: 2026-12-03
+milestone: v1.7
+milestone_name: Chatbot Revisão e Melhoria
+status: planning
+stopped_at: Milestone v1.7 started (defining requirements)
+last_updated: "2026-12-03T14:45:00.000Z"
+last_activity: 2026-12-03 — Milestone v1.7 started
 progress:
-  total_phases: 5
-  completed_phases: 5
-  total_plans: 10
-  completed_plans: 17
-  percent: 100
+  total_phases: 0
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-30)
+See: .planning/PROJECT.md (updated 2026-12-03)
 
 **Core value:** Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos — sem cadastro, sem login, sem fricção.
-**Current focus:** Phase 38 — CITY-02 cleanup evidence & operational closure (gap closure from v1.6 audit)
+**Current focus:** Milestone v1.7 — Chatbot Revisão e Melhoria (defining requirements)
 
 ## Current Position
 
-Phase: 38
-Plan: 02 (Complete)
-Status: Complete — CITY-02 operational cleanup evidenced and reconciled; ready for /gsd-audit-milestone
-Last activity: 2026-12-03
-
-Progress: [██████████] 100%
+Phase: Not started (defining requirements)
+Plan: —
+Status: Defining requirements
+Last activity: 2026-12-03 — Milestone v1.7 started
 
 ## Performance Metrics
 
@@ -107,11 +105,9 @@ None.
 
 ### Blockers/Concerns
 
-- **Phase 34 CITY-02 operational handoff:** RESOLVED by Phase 38 (2026-12-03) — -CLEANUP-EVIDENCE.md\ populated with real target-env \lembic upgrade head\ PRE/POST logs (\	otal_outside_whitelist=30\, emaining_outside_whitelist=0\, \deletion_complete=true\), -08-SUMMARY.md\ created, and \	est_city_cleanup_migration_phase34.py\ passing ( passed\).
-- **Phase 34 gap-replan decision-coverage override (2026-11-29):** `--gaps` replan criou apenas 34-07/34-08 para gaps remanescentes. Gate 13a reportou 0/25 D-NN citados porque D-01..D-16/D-24/D-25 foram implementados nos planos 34-01..34-06; D-17..D-23 são decisões de handoff/gap parcialmente referenciadas por contexto. Usuário optou por "Proceed anyway"; verify-phase pode re-superficiar.
 - **v1.6 open decisions:** Exact "criar vaga revisada" trigger touchpoints; FB auto-fill generation mode (template preferred vs LLM with strict budget); FB not-ready contract interaction with `publish_enabled`/approve flow; city cleanup FK audit and pre-count/export evidence; salary `exclude_unset`/partial update semantics.
 - **v1.5 open decisions (carry-over, out of v1.6 scope unless pulled in):** Image origin, card format/storage/serving, image generation strategy, and token renewal/alert strategy.
-- **Meta platform verification:** Permissions/scopes/App Review/roles/tasks/Page↔IG linkage assumptions need confirmation against current Meta dashboard/app mode before live rollout.
+- **Meta platform verification:** Permissions/scopes/App Review/roles/tasks/Page↔IG linkage assumptions need confirmation against current Meta/dashboard/app mode before live rollout.
 - **v1.3 accepted residuals:** CL-02 audit-open heuristic may report u28/uik/krt/ttk `[missing]` (formally accepted, scoped; ttk PLAN-only deferred). D-14/WR-02 focus trap completo deferred. Runtime/browser/Nyquist residuals accepted per evidence.
 - **Process debt:** `23-06-PLAN.md` and `23-07-PLAN.md` exist without SUMMARYs (stale gap-closure drafts superseded by Phases 24/25).
 - **Carry-over (out of v1.6 scope unless pulled in):** v1.4 IntegrationsClient 401 recovery alignment, Phase 26 live smoke, Nyquist partial 26/27/28; v1.2 PUB-01..08 traceability, TEST-04/DOC-01/AUD-05 handoffs; v1.1 EXTR/PUBL/SRCH/UIUX caveats, canonical live smoke, DB-backed test reproducibility.
@@ -142,10 +138,23 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 | quick_task | 261111-krt-atualizar-next-16-4-6-eslint-9 | missing (known v1.3 CL-02 heuristic residual; previously accepted v1.4, re-acknowledged v1.5) |
 | quick_task | 261112-ttk-escape-hatch-turnstile-teste-em-prod | missing (known v1.3 CL-02 heuristic residual; PLAN-only deferred, previously accepted v1.4, re-acknowledged v1.5) |
 
+Items acknowledged and deferred at milestone v1.6 close on 2026-12-03 (user selected Acknowledge all; see `.planning/v1.6-MILESTONE-AUDIT.md` for audit context):
+
+| Category | Item | Status |
+|----------|------|--------|
+| uat_gap | Phase 37 37-HUMAN-UAT.md | partial (3 pending scenarios; desktop/mobile NAV-01 layout smoke) |
+| verification_gap | Phase 34 34-VERIFICATION.md | human_needed (CITY-02 operational handoff closed via Phase 38; stale fixture in test_intent_parser.py) |
+| verification_gap | Phase 37 37-VERIFICATION.md | human_needed (desktop/mobile layout smoke pending) |
+| quick_task | 261110-u28-bloquear-a-expressao-jacira-chavare-ao-c | missing (known v1.3 CL-02 heuristic residual; re-acknowledged v1.6) |
+| quick_task | 261110-uik-remover-jacira-chavare-do-texto-colado-s | missing (known v1.3 CL-02 heuristic residual; re-acknowledged v1.6) |
+| quick_task | 261111-krt-atualizar-next-16-4-6-eslint-9 | missing (known v1.3 CL-02 heuristic residual; re-acknowledged v1.6) |
+| quick_task | 261112-ttk-escape-hatch-turnstile-teste-em-prod | missing (known v1.3 CL-02 heuristic residual; PLAN-only deferred, re-acknowledged v1.6) |
+
 ### Quick Tasks Completed
 
 | Task | Disposition | Evidence |
 |------|-------------|----------|
+| 261203-igy | Política de privacidade e termos atualizados para Facebook e Instagram | [.planning/quick/261203-igy](quick/261203-igy-privacidade-e-termos-para-integracao-met/261203-igy-SUMMARY.md) |
 | 261110-u28-bloquear-a-expressao-jacira-chavare-ao-c | concluded (superseded behavior) | `.planning/quick/261110-u28-bloquear-a-expressao-jacira-chavare-ao-c/261110-u28-PLAN.md`, `261110-u28-SUMMARY.md` |
 | 261110-uik-remover-jacira-chavare-do-texto-colado-s | concluded (vigente) | `.planning/quick/261110-uik-remover-jacira-chavare-do-texto-colado-s/261110-uik-PLAN.md`, `261110-uik-SUMMARY.md` |
 | 261111-krt-atualizar-next-16-4-6-eslint-9 | concluded (historical evidence) | `.planning/quick/261111-krt-atualizar-next-16-4-6-eslint-9/261111-krt-PLAN.md`, `261111-krt-SUMMARY.md` |
@@ -154,6 +163,11 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 ## Session Continuity
 
 Last session: 2026-12-03T13:12:00Z
-Stopped at: Phase 38 complete (38-01 and 38-02 executed)
+Stopped at: Milestone v1.7 started (defining requirements)
 Resume file: .planning/v1.6-MILESTONE-AUDIT.md
-Next: Run `/gsd-audit-milestone` to confirm 9/9 v1.6 requirements satisfied before `/gsd-complete-milestone 1.6`.
+Next: Run `/gsd-research-phase` or `/gsd-requirements-phase` to continue.
+
+## Operator Next Steps
+
+- Continue with research phase (if enabled) or proceed to requirements definition
+- `/gsd-discuss-phase 1` to start discussion for phase 1
