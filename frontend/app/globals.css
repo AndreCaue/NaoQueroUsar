@@ -1,2 +1,24 @@
-:root { color-scheme: dark; }
-body { background: #0f0a1a; color: #e2e8f0; margin: 0; }
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --color-primary-500: #8b5cf6;
+  --color-primary-400: #a78bfa;
+  --bg-dark-900: #0f0a1a;
+  --bg-dark-800: #1a1025;
+  --color-accent-yellow: #facc15;
+}
+
+.dark {
+  --color-primary-500: #8b5cf6;
+  --color-primary-400: #a78bfa;
+  --bg-dark-900: #0f0a1a;
+  --bg-dark-800: #1a1025;
+  --color-accent-yellow: #facc15;
+}
+
+body {
+  background: var(--bg-dark-900);
+  color: #e2e8f0;
+  margin: 0;
+}
