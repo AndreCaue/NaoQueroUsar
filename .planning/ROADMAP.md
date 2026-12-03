@@ -49,9 +49,10 @@
 **Milestone Goal:** Polir o fluxo administrativo e padronizar regras operacionais de cidades, salário e rascunhos sociais na extração/revisão.
 
 - [x] **Phase 34: City Contract, Cleanup, and Compatibility** - Enforce the 4-city whitelist across stack and safely remove out-of-whitelist jobs (completed 2026-11-29)
-- [ ] **Phase 35: Salary Default Normalization** - Normalize missing salary to "A combinar" on new extraction and touched admin flows
+- [x] **Phase 35: Salary Default Normalization** - Normalize missing salary to "A combinar" on new extraction and touched admin flows (completed 2026-11-29)
 - [x] **Phase 36: Social Draft Auto-Prefill and Readiness UX** - Auto-fill FB/IG drafts best-effort with readiness-aware, non-destructive behavior (completed 2026-11-30)
 - [x] **Phase 37: Admin Navigation Polish and Regression Sweep** - Add predictable back-to-admin navigation and confirm v1.6 regressions (completed 2026-12-02)
+- [ ] **Phase 38: CITY-02 Cleanup Evidence & Operational Closure** - Execute target-environment city cleanup and capture auditable evidence to close CITY-02
 
 ## Phase Details
 
@@ -175,6 +176,25 @@ Plans:
 - Keep navigation as explicit `next/link`/anchor to `/admin` (no router history dependency).
 - Include regression sweep for old-city strings/slugs, salary write boundaries, and social draft idempotency/no-overwrite/no-auto-publish invariants.
 
+### Phase 38: CITY-02 Cleanup Evidence & Operational Closure
+
+**Goal**: Close the CITY-02 audit gap by executing the deterministic out-of-whitelist city cleanup in the target environment and capturing auditable evidence
+**Depends on**: Phase 34
+**Requirements**: CITY-02
+**Gap Closure:** Closes gaps from v1.6 audit
+**Success Criteria** (what must be TRUE):
+
+  1. `cd backend && alembic upgrade head` is executed in the target environment with required backup/snapshot controls, producing `[CITY-34 CLEANUP PRE]` and `[CITY-34 CLEANUP POST]` logs.
+  2. `.planning/phases/34-city-contract-cleanup-and-compatibility/34-CLEANUP-EVIDENCE.md` is filled with real ambiente, timestamp UTC, operador, pre/post counts by city/status, Remoto, social impact, and `remaining_outside_whitelist=0`.
+  3. Gap-closure artifacts reconcile the Phase 34 handoff (`34-08-PLAN.md` has no SUMMARY) and update planning state/traceability for CITY-02 closure.
+  4. A targeted re-verification/audit can confirm CITY-02 as satisfied with objective evidence.
+
+**Plans:** 0/TBD plans
+
+Plans:
+
+- [ ] TBD (run `/gsd-plan-phase 38`)
+
 ## Progress
 
 | Phase | Milestone | Plans Complete | Status | Completed |
@@ -198,3 +218,4 @@ Plans:
 | 35. Salary Default Normalization | v1.6 | 1/1 | Complete | 2026-11-29 |
 | 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 5/5 | Complete | 2026-11-30 |
 | 37. Admin Navigation Polish and Regression Sweep | v1.6 | 2/2 | Complete    | 2026-12-02 |
+| 38. CITY-02 Cleanup Evidence & Operational Closure | v1.6 | 0/TBD | Not started | - |

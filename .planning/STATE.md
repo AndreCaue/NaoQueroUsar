@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.6
 milestone_name: Ajustes Admin, Cidades e Social
-status: verifying
-stopped_at: Completed 37-02-PLAN.md
-last_updated: "2026-12-02T23:01:44.238Z"
-last_activity: 2026-12-02
+status: in_progress
+stopped_at: Gap closure phase 38 created from v1.6 audit
+last_updated: "2026-12-03T00:00:00Z"
+last_activity: 2026-12-03
 progress:
-  total_phases: 4
+  total_phases: 5
   completed_phases: 4
   total_plans: 10
   completed_plans: 15
-  percent: 100
+  percent: 80
 ---
 
 # Project State
@@ -21,16 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-30)
 
 **Core value:** Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos — sem cadastro, sem login, sem fricção.
-**Current focus:** Phase 37 — admin-navigation-polish-and-regression-sweep
+**Current focus:** Phase 38 — CITY-02 cleanup evidence & operational closure (gap closure from v1.6 audit)
 
 ## Current Position
 
-Phase: 37
+Phase: 38
 Plan: Not started
-Status: Phase 37 complete; ready for phase verification
-Last activity: 2026-12-02
+Status: Gap closure phase created; ready for `/gsd-plan-phase 38`
+Last activity: 2026-12-03
 
-Progress: [██████████] 100%
+Progress: [████████░░] 80%
 
 ## Performance Metrics
 
@@ -66,6 +66,7 @@ Progress: [██████████] 100%
 | 35 | 1/1 | Complete |
 | 36 | 5/5 | Complete |
 | 37 | 2/2 | Complete |
+| 38 | 0/TBD | Not started |
 | Phase 37 P02 | 10min | 2 tasks | 1 files |
 
 ## Accumulated Context
@@ -152,7 +153,7 @@ Items acknowledged and deferred at milestone v1.5 close on 2026-11-27 (user sele
 
 ## Session Continuity
 
-Last session: 2026-12-02T22:40:00Z
-Stopped at: Completed 37-02-PLAN.md
-Resume file: .planning/phases/37-admin-navigation-polish-and-regression-sweep/37-02-SUMMARY.md
-Next: Run phase verification for Phase 37 (manual smoke checklist and targeted v1.6 regression sweep complete; Desktop/Mobile browser smoke still pending in 37-MANUAL-SMOKE.md). O handoff operacional de CITY-02 segue registrado no roadmap.
+Last session: 2026-12-03T00:00:00Z
+Stopped at: Created Phase 38 gap closure from v1.6-MILESTONE-AUDIT.md
+Resume file: .planning/v1.6-MILESTONE-AUDIT.md
+Next: `/gsd-plan-phase 38` to plan CITY-02 cleanup evidence & operational closure. After phase 38 completes, run `/gsd-audit-milestone` before `/gsd-complete-milestone 1.6`.
