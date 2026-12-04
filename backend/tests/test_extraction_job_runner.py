@@ -550,3 +550,87 @@ async def test_d14_complement_updates_previous_saved_job_without_duplicate(db_se
     assert batches[1].saved_pending == 0
     assert batches[1].saved_needs_review == 0
     assert batches[1].last_candidate_context["job_id"] == str(saved_job.id)
+
+@pytest.mark.asyncio
+async def test_second_runner_cannot_take_over_active_lease(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(
+            s,
+            original_text="o",
+            normalized_text="l1",
+            batch_texts=["l1"],
+            max_jobs=50,
+        )
+        job.runner_lease_token = "other"
+        job.runner_lease_expires_at = datetime.now(timezone.utc) + timedelta(seconds=300)
+        await s.commit()
+        job_id = job.id
+
+    called = {"n": 0}
+
+    async def fake_extract(*args, **kwargs):
+        called["n"] += 1
+        return make_result()
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        batches = await list_extraction_batches(s, job_id)
+        job_row = await get_extraction_job(s, job_id)
+
+    assert called["n"] == 0
+    assert batches[0].status == ExtractionBatchStatus.queued
+    assert job_row.runner_lease_token == "other"
+
+
+@pytest.mark.asyncio
+async def test_unrecoverable_persist_failure_marks_batch_failed_and_stops(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(
+            s,
+            original_text="orig",
+            normalized_text="l1\n\nl2",
+            batch_texts=["l1", "l2"],
+            max_jobs=50,
+        )
+        await s.commit()
+        job_id = job.id
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        return make_result(
+            kept=[(make_candidate(title="VaiFalharPersist", contact_email="p@e.com"), CandidateOutcome.save)]
+        )
+
+    async def boom_bulk_create_pending(*args, **kwargs):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    monkeypatch.setattr(runner_mod, "bulk_create_pending", boom_bulk_create_pending)
+
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        batches = await list_extraction_batches(s, job_id)
+        job_row = await get_extraction_job(s, job_id)
+        jobs = list((await s.scalars(select(Job).where(Job.title == "VaiFalharPersist"))).all())
+
+    assert batches[0].status == ExtractionBatchStatus.failed
+    assert "Falha ao salvar resultado do lote" in (batches[0].error_message or "")
+    assert batches[1].status == ExtractionBatchStatus.queued
+    assert job_row.status in {ExtractionJobStatus.partial, ExtractionJobStatus.failed}
+    assert jobs == []

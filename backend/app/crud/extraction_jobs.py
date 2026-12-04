@@ -488,6 +488,94 @@ async def get_last_merge_context(
     return await session.scalar(stmt)
 
 
+def _lease_active(job: ExtractionJob | None, now: datetime) -> bool:
+    if job is None:
+        return False
+    return bool(
+        job.runner_lease_token
+        and job.runner_lease_expires_at
+        and job.runner_lease_expires_at > now
+    )
+
+
+async def try_acquire_runner_lease(
+    session: AsyncSession,
+    job_id: uuid.UUID,
+    *,
+    token: str,
+    lease_seconds: int,
+    now: datetime | None = None,
+) -> bool:
+    now = now or _now()
+    expires_at = now + timedelta(seconds=max(30, int(lease_seconds)))
+    result = await session.execute(
+        update(ExtractionJob)
+        .where(
+            ExtractionJob.id == job_id,
+            (
+                (ExtractionJob.runner_lease_expires_at.is_(None))
+                | (ExtractionJob.runner_lease_expires_at <= now)
+                | (ExtractionJob.runner_lease_token.is_(None))
+                | (ExtractionJob.runner_lease_token == token)
+            ),
+        )
+        .values(
+            runner_lease_token=token,
+            runner_lease_expires_at=expires_at,
+            updated_at=now,
+        )
+    )
+    await session.flush()
+    return int(result.rowcount or 0) == 1
+
+
+async def renew_runner_lease(
+    session: AsyncSession,
+    job_id: uuid.UUID,
+    *,
+    token: str,
+    lease_seconds: int,
+    now: datetime | None = None,
+) -> bool:
+    now = now or _now()
+    expires_at = now + timedelta(seconds=max(30, int(lease_seconds)))
+    result = await session.execute(
+        update(ExtractionJob)
+        .where(
+            ExtractionJob.id == job_id,
+            ExtractionJob.runner_lease_token == token,
+        )
+        .values(
+            runner_lease_expires_at=expires_at,
+            updated_at=now,
+        )
+    )
+    await session.flush()
+    return int(result.rowcount or 0) == 1
+
+
+async def release_runner_lease(
+    session: AsyncSession,
+    job_id: uuid.UUID,
+    *,
+    token: str,
+) -> None:
+    now = _now()
+    await session.execute(
+        update(ExtractionJob)
+        .where(
+            ExtractionJob.id == job_id,
+            ExtractionJob.runner_lease_token == token,
+        )
+        .values(
+            runner_lease_token=None,
+            runner_lease_expires_at=None,
+            updated_at=now,
+        )
+    )
+    await session.flush()
+
+
 async def reclaim_stale_running(
     session: AsyncSession,
     job_id: uuid.UUID,
