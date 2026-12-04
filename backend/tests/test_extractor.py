@@ -28,6 +28,22 @@ from app.services.extraction.extractor import (
     extract_jobs,
     normalize_city,
 )
+# Plan 39-03 (TDD red->green): symbols implemented in Task 2.
+try:
+    from app.services.extraction.extractor import (
+        extract_single_batch,
+        _expand_candidates_by_city,
+        _merge_complement_candidate,
+        _dedupe_same_input_candidates,
+        _classify_complement_without_target,
+    )
+except Exception:  # pragma: no cover - red phase scaffold
+    extract_single_batch = None
+    _expand_candidates_by_city = None
+    _merge_complement_candidate = None
+    _dedupe_same_input_candidates = None
+    _classify_complement_without_target = None
+from app.services.extraction.schema import JobCandidate
 from app.services.extraction.schema import (
     END_DELIM,
     EXTRACTION_JSON_SCHEMA,
@@ -918,3 +934,147 @@ async def test_ungrounded_salary_normalized_to_a_combinar_with_deterministic_out
     kept_candidate, kept_outcome = result.kept[0]
     assert kept_candidate.salary == "A combinar"
     assert kept_outcome == CandidateOutcome.save_needs_review
+
+
+# ---------------------------------------------------------------------------
+# Plan 39-03: per-batch API + D-13/D-14/D-15/D-16 safety rules
+# ---------------------------------------------------------------------------
+
+
+def _make_candidate(**overrides):
+    base = {
+        "title": "Operador de Produção",
+        "company": "Empresa X",
+        "activities": "Operar máquina",
+        "requirements": "Ensino médio",
+        "salary": "R$ 2.000",
+        "benefits": "VR",
+        "city": "Americana",
+        "contact_email": "rh@empresa.com",
+        "contact_phone": "+5511912345678",
+        "source_snippet": "Operador de Produção Americana rh@empresa.com",
+        "raw_city": "Americana",
+    }
+    base.update(overrides)
+    return JobCandidate(**base)
+
+
+def test_expand_candidates_by_city_splits_supported_cities():
+    row = _make_candidate(
+        title="Operador",
+        company="ACME",
+        city="Americana",
+        raw_city="Americana e Sumare",
+        contact_phone="+5511999990000",
+    )
+    expanded = _expand_candidates_by_city(row)
+    assert sorted(c.city for c in expanded) == ["Americana", "Sumaré"]
+    assert all(c.title == "Operador" and c.company == "ACME" for c in expanded)
+
+
+def test_dedupe_same_input_candidates_marks_obvious_duplicate():
+    a = _make_candidate(title="Auxiliar", company="X", city="Americana", contact_phone="+5511999990000", source_snippet="a")
+    b = _make_candidate(title="Auxiliar", company="X", city="Americana", contact_phone="+5511999990000", source_snippet="b")
+    kept, discarded = _dedupe_same_input_candidates([(a, CandidateOutcome.save), (b, CandidateOutcome.save)])
+    assert len(kept) == 1
+    assert len(discarded) == 1
+    assert "duplicada no mesmo texto" in discarded[0]["reason"].lower()
+
+
+@pytest.mark.asyncio
+async def test_extract_single_batch_processes_one_batch():
+    settings = make_settings()
+    paste = CLEAN_PASTE
+    fake = FakeGroq([rows_response([clean_row()])])
+    result = await extract_single_batch(paste, settings, client=fake, sleep=SleepRecorder())
+    assert result.chunks == 1
+    assert result.extracted_count >= 1
+    assert len(fake.calls) == 1
+
+
+def test_merge_complement_candidate_only_with_clear_marker():
+    prev = _make_candidate(title="Operador", company="ACME", city="Americana", salary=None, benefits=None)
+    complement = _make_candidate(title="Operador", company=None, city="Americana", salary="R$ 2000", benefits="VT")
+    merged = _merge_complement_candidate(prev, complement, source_text="mesma vaga acima salario R$ 2000 com VT")
+    assert merged is not None
+    assert merged.salary == "R$ 2000"
+    assert merged.benefits == "VT"
+    not_merged = _merge_complement_candidate(prev, complement, source_text="outra vaga salario R$ 2000")
+    assert not_merged is None
+
+
+def test_unmatched_complement_marker_becomes_needs_review_for_manual_linkage():
+    complement = _make_candidate(title="Operador", company=None, city="Americana", salary="R$ 2000", benefits="VT")
+    # no previous context and explicit marker => no auto-merge, manual review
+    outcome = _classify_complement_without_target(complement, source_text="mesma vaga acima salario R$ 2000")
+    assert outcome[1] == CandidateOutcome.save_needs_review
+    assert "complemento" in (outcome[2] or "").lower()
+    assert "revisar manualmente" in (outcome[2] or "").lower()
+
+
+@pytest.mark.asyncio
+async def test_extract_single_batch_merges_complement_with_previous_candidate_context():
+    # previous batch context provides the target; source has explicit marker
+    prev = _make_candidate(title="Operador", company="ACME", city="Americana", salary=None, benefits=None,
+                           contact_phone="+5511912345678", source_snippet="Operador ACME Americana")
+    settings = make_settings()
+    # LLM returns a complement row; marker is in batch text and grounding evidence is present.
+    rows = [
+        {
+            "title": "Operador",
+            "company": None,
+            "activities": None,
+            "requirements": None,
+            "salary": "R$ 2.500",
+            "benefits": "VT e VR",
+            "city": "Americana",
+            "contact_email": None,
+            "contact_phone": "(11) 91234-5678",
+        }
+    ]
+    fake = FakeGroq([rows_response(rows)])
+    batch_text = "Mesma vaga acima Operador Americana (11) 91234-5678 salario R$ 2.500 VT e VR"
+    result = await extract_single_batch(
+        batch_text,
+        settings,
+        client=fake,
+        sleep=SleepRecorder(),
+        previous_candidate=prev,
+    )
+    assert len(result.kept) >= 1
+    cand, _outcome = result.kept[0]
+    # merged into previous context (fills missing fields) without overwriting
+    assert cand.company == "ACME"
+    assert cand.salary == "R$ 2.500"
+    assert "VT" in (cand.benefits or "")
+
+
+@pytest.mark.asyncio
+async def test_extract_single_batch_sets_cap_warning_when_limit_hit():
+    settings = make_settings(EXTRACT_MAX_JOBS=1)
+    rows = [
+        clean_row(title="Operador de Produção", contact_email="a@empresa.com"),
+        clean_row(title="Auxiliar de Limpeza", contact_email="b@empresa.com"),
+    ]
+    fake = FakeGroq([rows_response(rows)])
+    result = await extract_single_batch(CLEAN_PASTE, settings, client=fake, sleep=SleepRecorder())
+    assert result.cap_reached is True
+    assert result.warning_message and "limite" in result.warning_message.lower()
+    assert "original" in result.warning_message.lower()
+
+
+@pytest.mark.asyncio
+async def test_extract_single_batch_respects_max_jobs_remaining_cumulative():
+    settings = make_settings()
+    settings.EXTRACT_MAX_JOBS = 500  # high global cap; remaining capacity is the real guard
+    rows = [
+        clean_row(title="Operador de Produção", contact_email="a@empresa.com"),
+        clean_row(title="Auxiliar de Limpeza", contact_email="b@empresa.com"),
+        clean_row(title="Recepcionista", contact_email="c@empresa.com"),
+    ]
+    fake = FakeGroq([rows_response(rows)])
+    result = await extract_single_batch("texto com 3 vagas", settings, client=fake, sleep=SleepRecorder(), max_jobs_remaining=1)
+    assert len(result.kept) == 1
+    assert result.cap_reached is True
+    assert result.warning_message and "limite" in result.warning_message.lower()
+    assert "divida o texto restante" in result.warning_message.lower() or "nova extracao" in result.warning_message.lower()
