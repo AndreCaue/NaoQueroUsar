@@ -91,7 +91,7 @@
 | 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 5/5 | Complete | 2026-11-30 |
 | 37. Admin Navigation Polish and Regression Sweep | v1.6 | 2/2 | Complete | 2026-12-02 |
 | 38. CITY-02 Cleanup Evidence & Operational Closure | v1.6 | 2/2 | Complete | 2026-12-03 |
-| 39. Administrative Extraction Engine | v1.7 | 5/5 | Pending | — |
+| 39. Administrative Extraction Engine | v1.7 | 5/5 | Complete   | 2026-12-04 |
 | 40. Structured Outputs and No-Hallucination Policy | v1.7 | 3/3 | Pending | — |
 | 41. Admin Experience and Duplicate Detection | v1.7 | 4/4 | Pending | — |
 | 42. User Conversational Search Fundamental | v1.7 | 4/4 | Pending | — |
