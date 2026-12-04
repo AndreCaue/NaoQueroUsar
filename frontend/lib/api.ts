@@ -100,6 +100,72 @@ export interface ExtractSummary {
   alerts: string[];
 }
 
+export type ExtractionJobStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "partial"
+  | "failed"
+  | "cancelled";
+
+export type ExtractionBatchStatus =
+  | "queued"
+  | "running"
+  | "ok"
+  | "failed"
+  | "cancelled";
+
+export interface ExtractionDiscardedItem {
+  batch_index: number;
+  reason: string;
+  snippet: string;
+}
+
+export interface ExtractionBatch {
+  id: string;
+  batch_index: number;
+  status: ExtractionBatchStatus;
+  attempt_count: number;
+  saved_pending: number;
+  saved_needs_review: number;
+  discarded_count: number;
+  discarded_items: ExtractionDiscardedItem[];
+  cap_reached: boolean;
+  detected_count: number | null;
+  extracted_count: number;
+  truncated: boolean;
+  divergent: boolean;
+  model_used: string | null;
+  error_message: string | null;
+  warning_message: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface ExtractionJob {
+  id: string;
+  status: ExtractionJobStatus;
+  cancel_requested: boolean;
+  total_batches: number;
+  completed_batches: number;
+  failed_batches: number;
+  saved_pending: number;
+  saved_needs_review: number;
+  discarded_count: number;
+  discarded_items: ExtractionDiscardedItem[];
+  cap_reached: boolean;
+  chunks: number;
+  max_jobs: number;
+  model_used: string | null;
+  error_message: string | null;
+  warning_message: string | null;
+  created_at: string;
+  updated_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  batches: ExtractionBatch[];
+}
+
 /**
  * Admin API base.
  *
@@ -206,6 +272,90 @@ export async function extractJobs(token: string, text: string): Promise<ExtractS
   }
 
   return (await res.json()) as ExtractSummary;
+}
+
+/**
+ * Create an async extraction job for admin-pasted text.
+ * The backend splits/processes batches asynchronously; poll with getExtractionJob.
+ */
+export async function createExtractionJob(
+  token: string,
+  text: string,
+): Promise<ExtractionJob> {
+  const res = await fetch(`${API}/api/v1/admin/extractions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ text }),
+  });
+
+  if (!res.ok) {
+    throw new ApiError(await readError(res), res.status);
+  }
+
+  return (await res.json()) as ExtractionJob;
+}
+
+/** Get current status/counters/batches for an async extraction job. */
+export async function getExtractionJob(
+  token: string,
+  jobId: string,
+): Promise<ExtractionJob> {
+  const res = await fetch(
+    `${API}/api/v1/admin/extractions/${encodeURIComponent(jobId)}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+
+  if (!res.ok) {
+    throw new ApiError(await readError(res), res.status);
+  }
+
+  return (await res.json()) as ExtractionJob;
+}
+
+/** Request cancellation of a queued/running extraction job. */
+export async function cancelExtractionJob(
+  token: string,
+  jobId: string,
+): Promise<ExtractionJob> {
+  const res = await fetch(
+    `${API}/api/v1/admin/extractions/${encodeURIComponent(jobId)}/cancel`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+
+  if (!res.ok) {
+    throw new ApiError(await readError(res), res.status);
+  }
+
+  return (await res.json()) as ExtractionJob;
+}
+
+/** Retry a failed extraction batch and resume job processing. */
+export async function retryExtractionBatch(
+  token: string,
+  jobId: string,
+  batchId: string,
+): Promise<ExtractionJob> {
+  const res = await fetch(
+    `${API}/api/v1/admin/extractions/${encodeURIComponent(jobId)}/batches/${encodeURIComponent(batchId)}/retry`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+
+  if (!res.ok) {
+    throw new ApiError(await readError(res), res.status);
+  }
+
+  return (await res.json()) as ExtractionJob;
 }
 
 /**
