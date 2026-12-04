@@ -215,6 +215,10 @@ async def db_session(engine):
         join_transaction_mode="create_savepoint",
         )
     try:
+        # Phase 39: extraction tables reference each other; clear children first.
+        await session.execute(text("DELETE FROM extraction_discarded_items"))
+        await session.execute(text("DELETE FROM extraction_job_batches"))
+        await session.execute(text("DELETE FROM extraction_jobs"))
         await session.execute(text("DELETE FROM jobs"))
         yield session
     finally:

@@ -13,6 +13,11 @@ from app.db.base import Base
 # Import models so their tables are registered on Base.metadata before
 # Alembic reads target_metadata (autogenerate support).
 from app.models import (  # noqa: F401
+    ExtractionBatchStatus,
+    ExtractionDiscardedItem,
+    ExtractionJob,
+    ExtractionJobBatch,
+    ExtractionJobStatus,
     Job,
     JobStatus,
     SocialAccount,
