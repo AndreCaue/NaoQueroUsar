@@ -198,3 +198,31 @@ def test_job_candidate_adds_provenance_fields():
     assert cand.source_snippet == "…ligar 91234-5678"
     assert cand.raw_city == "AMERICANA"
     assert cand.title == GOOD_ROW["title"]
+
+def test_chunk_prefers_separator_boundaries_when_present():
+    text = "Vaga 1\nContato: 11911112222\n\n---\n\nVaga 2\nContato: 11933334444"
+    chunks = chunk_text(text, 12)
+    assert len(chunks) >= 2
+    assert " ".join("".join(chunks).split()) == " ".join(text.split())
+    assert any("Vaga 1" in c for c in chunks)
+    assert any("Vaga 2" in c for c in chunks)
+
+
+def test_chunk_does_not_split_protected_contact_tokens():
+    # long line forces split near protected tokens (phone/url/email)
+    text = (
+        "Vaga Operador Produção\n"
+        "Salário: R$ 2.500,00 + benefícios\n"
+        "Contato: (19) 99888-7766 email: recrutamento@empresa.com.br "
+        "site: https://empresa.com.br/vagas?cargo=operador&id=12345\n"
+        "Requisitos: ensino médio completo"
+    )
+    chunks = chunk_text(text, 18)  # small budget to force split
+    assert "".join(chunks) == text  # lossless
+    joined = "\n".join(chunks)
+    assert "(19) 99888-7766" in joined
+    assert "recrutamento@empresa.com.br" in joined
+    assert "https://empresa.com.br/vagas?cargo=operador&id=12345" in joined
+    # no chunk should end/start inside the phone/url/email token
+    for token in ["(19) 99888-7766", "recrutamento@empresa.com.br", "https://empresa.com.br/vagas?cargo=operador&id=12345"]:
+        assert sum(1 for c in chunks if token in c) == 1
