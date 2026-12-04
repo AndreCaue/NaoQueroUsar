@@ -397,27 +397,24 @@ class Job(Base):
 | A4 | "Large text" can be stored as Postgres `TEXT` columns in Neon for admin-only volume without introducing object storage in this phase. | Storage | Very large pastes may bloat DB; may need size cap/compression/external storage later. |
 | A5 | Existing Groq free-tier RPM/TPM constraints still make sequential 1-batch-at-a-time + delay the safe default. | Rate limits | Throughput may be too slow or still rate-limited; tune delays/budget but keep sequential invariant. |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Where should the job runner execute in production?**
-   - What we know: backend is FastAPI async; scheduler already runs in-process via lifespan; D-01/D-02 need background sequential processing.
-   - What's unclear: deployment process model on Railway/Render (single worker? multi-worker? restarts during long jobs?).
-   - Recommendation: implement in-process runner with DB-persisted state and resume-safe "queued/running stale" handling; document that multi-worker needs a single runner/claim guard.
+1. **Where should the job runner execute in production?** — RESOLVED
+   - Decision: use in-process async runner (`asyncio.create_task`/FastAPI background seam) with DB-persisted job/batch state. For MVP/single-worker deploy this is sufficient.
+   - Guardrail: add stale-`running` recovery (timeout/heartbeat or reclaim on create/status/retry) and atomic batch/job claim guards so crash/restart or duplicate runner start cannot double-process or strand batches.
+   - Multi-worker note: if deployment becomes multi-worker, require single-runner claim/leader guard before enabling parallel workers.
 
-2. **How to represent D-14 "complemento da vaga anterior" safely?**
-   - What we know: merge only when reference is unequivocal in same input/block; otherwise do not mix.
-   - What's unclear: reliable deterministic heuristic for WhatsApp replies/forwards.
-   - Recommendation: Phase 39 default to conservative behavior: auto-merge only for explicit markers (`mesma vaga`, `vaga acima`, `complemento`) when previous candidate exists in same batch/input; else mark as `needs_review` with reason "possível complemento sem referência inequívoca". [ASSUMED]
+2. **How to represent D-14 "complemento da vaga anterior" safely?** — RESOLVED
+   - Decision: conservative deterministic rule only. Auto-merge complement only when explicit marker (`mesma vaga`, `vaga acima`, `complemento`, equivalent unequivocal marker) AND a safe target exists (in-batch previous candidate or minimal same-job previous-batch context passed explicitly).
+   - Fallback: if marker exists but no safe target, route to `needs_review` with pt-BR reason like "possível complemento de vaga anterior sem referência inequívoca; revisar manualmente (D-14)". Never guess across unrelated jobs/batches.
 
-3. **Should normalized text be stored once per job or per batch?**
-   - What we know: D-08 requires original integral; D-10 requires preprocessed/normalized used in extraction with traceability.
-   - What's unclear: whether per-batch snapshots are needed when reprocessing one batch after preprocessing code changes.
-   - Recommendation: store normalized full text on job plus batch `normalized_slice`/offsets (or snapshot) so retry uses auditable text; pick one and be consistent.
+3. **Should normalized text be stored once per job or per batch?** — RESOLVED
+   - Decision: store original integral text on the extraction job plus normalized full text used for extraction (or equivalent auditable normalized snapshot), and store per-batch `input_text`/slice + offsets/metadata for traceability and retry.
+   - Rationale: satisfies D-08/D-10, supports per-batch retry/review, and keeps audit trail clear without losing original.
 
-4. **How should "cap de vagas por job alto" behave operationally?**
-   - What we know: D-06 wants high configurable ceiling and clear warning without losing original.
-   - What's unclear: exact UX when over cap mid-job.
-   - Recommendation: enforce cap at extraction-result accumulation; mark job `partial_limit_reached`/warning with actionable pt-BR message and keep original/batches for new run; never drop original.
+4. **How should "cap de vagas por job alto" behave operationally?** — RESOLVED
+   - Decision: enforce the configured high cap (`EXTRACT_MAX_JOBS`) as a hard ceiling, but never silently drop. When reached, set `cap_reached=true` and a pt-BR `warning_message` with actionable guidance (split remaining text and send a new extraction / adjust `EXTRACT_MAX_JOBS` if appropriate). Keep original text/batches for follow-up extraction.
+   - UX/API: propagate cap-hit warning in job/batch response and render visibly in admin panel.
 
 ## Environment Availability
 
