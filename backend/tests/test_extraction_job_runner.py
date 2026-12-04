@@ -1,0 +1,462 @@
+﻿import asyncio
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from app.core.config import Settings
+from app.crud.extraction_jobs import (
+    create_extraction_job_with_batches,
+    get_extraction_job,
+    list_extraction_batches,
+    list_extraction_discarded_items,
+    mark_batch_failed,
+    mark_batch_ok,
+    reclaim_stale_running,
+    recompute_job_aggregates,
+    reset_failed_batch_for_retry,
+)
+from app.models.extraction_job import ExtractionBatchStatus, ExtractionJobStatus
+from app.models.job import Job
+from app.services.extraction.extractor import CandidateOutcome, ExtractionResult
+from app.services.extraction.schema import JobCandidate
+
+
+def make_settings(**overrides):
+    base = {
+        "GROQ_API_KEY": "test-key",
+        "GROQ_MODEL": "openai/gpt-oss-20b",
+        "GROQ_MODEL_FALLBACK": "openai/gpt-oss-120b",
+        "EXTRACT_MAX_JOBS": 500,
+        "EXTRACT_MAX_TEXT_BYTES": 5_242_880,
+        "EXTRACT_MAX_BATCHES": 200,
+        "EXTRACT_CHUNK_MAX_TOKENS": 3500,
+        "EXTRACT_CHUNK_DELAY_SECONDS": 0,
+        "EXTRACT_TIMEOUT_SECONDS": 30,
+        "EXTRACT_STALE_RUNNING_SECONDS": 300,
+    }
+    base.update(overrides)
+    return Settings(**base)
+
+
+def make_candidate(**overrides):
+    data = {
+        "title": "Vaga Teste",
+        "company": "Empresa",
+        "activities": "Atividades",
+        "requirements": "Req",
+        "salary": "R$ 2.000",
+        "benefits": "VT",
+        "city": "Americana",
+        "contact_email": "rh@empresa.com",
+        "contact_phone": "+5511999999999",
+        "source_snippet": "Vaga Teste Americana rh@empresa.com",
+        "raw_city": "Americana",
+    }
+    data.update(overrides)
+    return JobCandidate(**data)
+
+
+def make_result(kept=None, discarded=None, **overrides):
+    if kept is None:
+        kept = [(make_candidate(), CandidateOutcome.save)]
+    if discarded is None:
+        discarded = []
+    data = {
+        "kept": kept,
+        "discarded": discarded,
+        "detected_count": len(kept) + len(discarded),
+        "extracted_count": len(kept) + len(discarded),
+        "truncated": False,
+        "divergent": False,
+        "model_used": "openai/gpt-oss-20b",
+        "chunks": 1,
+        "cap_reached": False,
+        "warning_message": None,
+    }
+    data.update(overrides)
+    return ExtractionResult(**data)
+
+
+async def _factory(engine):
+    return async_sessionmaker(engine, expire_on_commit=False)
+
+
+@pytest.mark.asyncio
+async def test_retry_failed_batch_only(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(
+            s,
+            original_text="orig",
+            normalized_text="lote1\n\nlote2",
+            batch_texts=["lote1", "lote2"],
+            max_jobs=50,
+        )
+        await s.commit()
+        job_id = job.id
+
+    calls = []
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        calls.append(batch_text)
+        if batch_text == "lote1":
+            return make_result(kept=[(make_candidate(title="A1", contact_email="a1@e.com"), CandidateOutcome.save)])
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        batches = await list_extraction_batches(s, job_id)
+        jobs = list((await s.scalars(select(Job).order_by(Job.title))).all())
+        job_row = await get_extraction_job(s, job_id)
+    assert [b.status for b in batches] == [ExtractionBatchStatus.ok, ExtractionBatchStatus.failed]
+    assert [j.title for j in jobs] == ["A1"]
+    assert job_row.status == ExtractionJobStatus.partial
+
+    async def fake_extract_retry(batch_text, settings, **kwargs):
+        calls.append(f"retry:{batch_text}")
+        return make_result(kept=[(make_candidate(title="B2", contact_email="b2@e.com"), CandidateOutcome.save)])
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract_retry)
+    async with factory() as s:
+        failed_batch = (await list_extraction_batches(s, job_id))[1]
+        await reset_failed_batch_for_retry(s, job_id, failed_batch.id)
+        await s.commit()
+
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        batches = await list_extraction_batches(s, job_id)
+        jobs = list((await s.scalars(select(Job).order_by(Job.title))).all())
+        job_row = await get_extraction_job(s, job_id)
+    assert [b.status for b in batches] == [ExtractionBatchStatus.ok, ExtractionBatchStatus.ok]
+    assert [j.title for j in jobs] == ["A1", "B2"]
+    assert job_row.status == ExtractionJobStatus.completed
+    assert calls.count("lote1") == 1
+    assert "retry:lote2" in calls
+
+
+@pytest.mark.asyncio
+async def test_retry_recomputes_aggregates_without_double_count(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(s, original_text="orig", normalized_text="l1\n\nl2", batch_texts=["l1", "l2"], max_jobs=50)
+        await s.commit()
+        job_id = job.id
+        batches = await list_extraction_batches(s, job_id)
+        await mark_batch_ok(s, job_id, batches[0].id, saved_pending=2, saved_needs_review=0, discarded_count=0,
+                            extracted_count=2, detected_count=2, truncated=False, divergent=False,
+                            model_used="m", cap_reached=False, warning_message=None,
+                            last_candidate_context={"title": "prev"})
+        await mark_batch_failed(s, job_id, batches[1].id, error_message_ptbr="Falha ao processar este lote. Tente reprocessar.")
+        await recompute_job_aggregates(s, job_id)
+        await s.commit()
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        return make_result(kept=[(make_candidate(title="R1", contact_email="r1@e.com"), CandidateOutcome.save)])
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    async with factory() as s:
+        failed_batch = (await list_extraction_batches(s, job_id))[1]
+        await reset_failed_batch_for_retry(s, job_id, failed_batch.id)
+        await s.commit()
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        job_row = await get_extraction_job(s, job_id)
+        batches2 = await list_extraction_batches(s, job_id)
+    assert job_row.saved_pending == 3
+    assert job_row.failed_batches == 0
+    assert job_row.completed_batches == 2
+    assert [b.status for b in batches2] == [ExtractionBatchStatus.ok, ExtractionBatchStatus.ok]
+
+
+@pytest.mark.asyncio
+async def test_cancel_stops_before_next_batch(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(s, original_text="orig", normalized_text="l1\n\nl2", batch_texts=["l1", "l2"], max_jobs=50)
+        await s.commit()
+        job_id = job.id
+
+    calls = []
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        calls.append(batch_text)
+        async with factory() as s:
+            j = await get_extraction_job(s, job_id)
+            j.cancel_requested = True
+            j.updated_at = datetime.now(timezone.utc)
+            await s.commit()
+        return make_result(kept=[(make_candidate(title="A1", contact_email="a1@e.com"), CandidateOutcome.save)])
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        batches = await list_extraction_batches(s, job_id)
+        job_row = await get_extraction_job(s, job_id)
+    assert calls == ["l1"]
+    assert batches[0].status == ExtractionBatchStatus.ok
+    assert batches[1].status == ExtractionBatchStatus.cancelled
+    assert job_row.status in {ExtractionJobStatus.partial, ExtractionJobStatus.cancelled}
+
+
+@pytest.mark.asyncio
+async def test_stale_running_batch_is_reclaimed_for_retry(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings(EXTRACT_STALE_RUNNING_SECONDS=60)
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(s, original_text="orig", normalized_text="l1", batch_texts=["l1"], max_jobs=50)
+        job.status = ExtractionJobStatus.running
+        job.started_at = datetime.now(timezone.utc) - timedelta(seconds=120)
+        await s.flush()
+        batch = (await list_extraction_batches(s, job.id))[0]
+        batch.status = ExtractionBatchStatus.running
+        batch.started_at = datetime.now(timezone.utc) - timedelta(seconds=120)
+        batch.attempt_count = 1
+        await s.commit()
+        job_id = job.id
+        batch_id = batch.id
+
+    async with factory() as s:
+        reclaimed = await reclaim_stale_running(s, job_id, stale_seconds=60)
+        await s.commit()
+    assert reclaimed is True
+
+    async with factory() as s:
+        batches = await list_extraction_batches(s, job_id)
+        job_row = await get_extraction_job(s, job_id)
+    assert batches[0].status == ExtractionBatchStatus.failed
+    assert batches[0].error_message == "Processamento interrompido; reprocesse o lote."
+    assert job_row.status in {ExtractionJobStatus.failed, ExtractionJobStatus.partial}
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        return make_result(kept=[(make_candidate(title="Recovered", contact_email="r@e.com"), CandidateOutcome.save)])
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    async with factory() as s:
+        await reset_failed_batch_for_retry(s, job_id, batch_id)
+        await s.commit()
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        job_row = await get_extraction_job(s, job_id)
+        batches = await list_extraction_batches(s, job_id)
+    assert batches[0].status == ExtractionBatchStatus.ok
+    assert job_row.status == ExtractionJobStatus.completed
+
+
+@pytest.mark.asyncio
+async def test_duplicate_runner_start_is_noop_when_active(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings(EXTRACT_STALE_RUNNING_SECONDS=300)
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(s, original_text="o", normalized_text="l1", batch_texts=["l1"], max_jobs=50)
+        job.status = ExtractionJobStatus.running
+        job.started_at = datetime.now(timezone.utc)
+        await s.flush()
+        batch = (await list_extraction_batches(s, job.id))[0]
+        batch.status = ExtractionBatchStatus.running
+        batch.started_at = datetime.now(timezone.utc)
+        batch.attempt_count = 1
+        await s.commit()
+        job_id = job.id
+
+    called = {"n": 0}
+
+    async def fake_extract(*args, **kwargs):
+        called["n"] += 1
+        return make_result()
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+    assert called["n"] == 0
+
+
+@pytest.mark.asyncio
+async def test_saved_jobs_trigger_social_draft_prefill(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(s, original_text="o", normalized_text="l1", batch_texts=["l1"], max_jobs=50)
+        await s.commit()
+        job_id = job.id
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        return make_result(kept=[
+            (make_candidate(title="A", contact_email="a@e.com"), CandidateOutcome.save),
+            (make_candidate(title="B", contact_email="b@e.com"), CandidateOutcome.save_needs_review),
+        ])
+
+    prefilled = []
+
+    async def fake_prefill(saved_job_id, s):
+        prefilled.append(saved_job_id)
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    monkeypatch.setattr(runner_mod, "ensure_social_drafts", fake_prefill)
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        jobs = list((await s.scalars(select(Job).where(Job.title.in_(["A", "B"])).order_by(Job.title))).all())
+    assert len(jobs) == 2
+    assert len(prefilled) == 2
+    assert set(prefilled) == {j.id for j in jobs}
+
+    async def bad_prefill(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(runner_mod, "ensure_social_drafts", bad_prefill)
+    async with factory() as s:
+        job2 = await create_extraction_job_with_batches(s, original_text="o2", normalized_text="l2", batch_texts=["l2"], max_jobs=50)
+        await s.commit()
+        job2_id = job2.id
+    await run_extraction_job(job2_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+    async with factory() as s:
+        j2 = await get_extraction_job(s, job2_id)
+    assert j2.status == ExtractionJobStatus.completed
+
+
+@pytest.mark.asyncio
+async def test_cap_is_cumulative_across_batches(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings(EXTRACT_MAX_JOBS=2)
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(s, original_text="o", normalized_text="b1\n\nb2\n\nb3", batch_texts=["b1", "b2", "b3"], max_jobs=2)
+        await s.commit()
+        job_id = job.id
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        n = batch_text[-1]
+        return make_result(kept=[(make_candidate(title=f"Job {n}", contact_email=f"{n}@e.com"), CandidateOutcome.save)])
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        jobs = list((await s.scalars(select(Job).where(Job.title.like("Job %")))).all())
+        job_row = await get_extraction_job(s, job_id)
+        batches = await list_extraction_batches(s, job_id)
+    assert len(jobs) == 2
+    assert job_row.cap_reached is True
+    assert job_row.warning_message and "limite" in job_row.warning_message.lower()
+    cancelled = [b for b in batches if b.status == ExtractionBatchStatus.cancelled]
+    assert cancelled
+    assert any("não processado" in (b.warning_message or "").lower() or "nao processado" in (b.warning_message or "").lower() for b in cancelled)
+    assert sum(1 for b in batches if b.status == ExtractionBatchStatus.ok) == 2
+
+
+@pytest.mark.asyncio
+async def test_discarded_items_reason_snippet_persisted(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(s, original_text="o", normalized_text="l1", batch_texts=["l1"], max_jobs=50)
+        await s.commit()
+        job_id = job.id
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        return make_result(
+            kept=[(make_candidate(title="Ok", contact_email="ok@e.com"), CandidateOutcome.save)],
+            discarded=[{"reason": "sem contato válido", "snippet": "trecho sem contato"}],
+        )
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        items = await list_extraction_discarded_items(s, job_id)
+        job_row = await get_extraction_job(s, job_id)
+    assert len(items) == 1
+    assert items[0].reason == "sem contato válido"
+    assert items[0].snippet == "trecho sem contato"
+    assert job_row.discarded_count == 1
+
+
+@pytest.mark.asyncio
+async def test_retry_loads_persisted_merge_context(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(s, original_text="o", normalized_text="b1\n\nb2", batch_texts=["b1", "b2"], max_jobs=50)
+        await s.commit()
+        job_id = job.id
+
+    seen_prev = []
+
+    async def fake_extract(batch_text, settings, previous_candidate=None, **kwargs):
+        seen_prev.append((batch_text, previous_candidate))
+        if batch_text == "b1":
+            return make_result(kept=[(make_candidate(title="Base", company="ACME", salary=None, benefits=None), CandidateOutcome.save)])
+        raise RuntimeError("fail once")
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async def fake_extract_retry(batch_text, settings, previous_candidate=None, **kwargs):
+        seen_prev.append((batch_text, previous_candidate))
+        return make_result(kept=[(make_candidate(title="Complemento", company=None, salary="R$ 3.000"), CandidateOutcome.save)])
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract_retry)
+    async with factory() as s:
+        batches = await list_extraction_batches(s, job_id)
+        await reset_failed_batch_for_retry(s, job_id, batches[1].id)
+        await s.commit()
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    b2_calls = [p for p in seen_prev if p[0] == "b2"]
+    assert len(b2_calls) >= 2
+    assert b2_calls[-1][1] is not None
+    assert b2_calls[-1][1].title == "Base"
