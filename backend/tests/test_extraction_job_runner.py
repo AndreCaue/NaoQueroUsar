@@ -108,7 +108,7 @@ async def test_retry_failed_batch_only(db_session, engine, monkeypatch):
     async def fake_extract(batch_text, settings, **kwargs):
         calls.append(batch_text)
         if batch_text == "lote1":
-            return make_result(kept=[(make_candidate(title="A1", contact_email="a1@e.com"), CandidateOutcome.save)])
+            return make_result(kept=[(make_candidate(title="A1r", contact_email="a1r@e.com"), CandidateOutcome.save)])
         raise RuntimeError("boom")
 
     monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
@@ -116,15 +116,15 @@ async def test_retry_failed_batch_only(db_session, engine, monkeypatch):
 
     async with factory() as s:
         batches = await list_extraction_batches(s, job_id)
-        jobs = list((await s.scalars(select(Job).order_by(Job.title))).all())
+        jobs = list((await s.scalars(select(Job).where(Job.title.in_(["A1r","B2r"])).order_by(Job.title))).all())
         job_row = await get_extraction_job(s, job_id)
     assert [b.status for b in batches] == [ExtractionBatchStatus.ok, ExtractionBatchStatus.failed]
-    assert [j.title for j in jobs] == ["A1"]
+    assert [j.title for j in jobs] == ["A1r"]
     assert job_row.status == ExtractionJobStatus.partial
 
     async def fake_extract_retry(batch_text, settings, **kwargs):
         calls.append(f"retry:{batch_text}")
-        return make_result(kept=[(make_candidate(title="B2", contact_email="b2@e.com"), CandidateOutcome.save)])
+        return make_result(kept=[(make_candidate(title="B2r", contact_email="b2r@e.com"), CandidateOutcome.save)])
 
     monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract_retry)
     async with factory() as s:
@@ -136,10 +136,10 @@ async def test_retry_failed_batch_only(db_session, engine, monkeypatch):
 
     async with factory() as s:
         batches = await list_extraction_batches(s, job_id)
-        jobs = list((await s.scalars(select(Job).order_by(Job.title))).all())
+        jobs = list((await s.scalars(select(Job).where(Job.title.in_(["A1r","B2r"])).order_by(Job.title))).all())
         job_row = await get_extraction_job(s, job_id)
     assert [b.status for b in batches] == [ExtractionBatchStatus.ok, ExtractionBatchStatus.ok]
-    assert [j.title for j in jobs] == ["A1", "B2"]
+    assert [j.title for j in jobs] == ["A1r", "B2r"]
     assert job_row.status == ExtractionJobStatus.completed
     assert calls.count("lote1") == 1
     assert "retry:lote2" in calls
@@ -321,8 +321,8 @@ async def test_saved_jobs_trigger_social_draft_prefill(db_session, engine, monke
 
     async def fake_extract(batch_text, settings, **kwargs):
         return make_result(kept=[
-            (make_candidate(title="A", contact_email="a@e.com"), CandidateOutcome.save),
-            (make_candidate(title="B", contact_email="b@e.com"), CandidateOutcome.save_needs_review),
+            (make_candidate(title="PrefA", contact_email="prefa@e.com"), CandidateOutcome.save),
+            (make_candidate(title="PrefB", contact_email="prefb@e.com"), CandidateOutcome.save_needs_review),
         ])
 
     prefilled = []
@@ -335,7 +335,7 @@ async def test_saved_jobs_trigger_social_draft_prefill(db_session, engine, monke
     await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
 
     async with factory() as s:
-        jobs = list((await s.scalars(select(Job).where(Job.title.in_(["A", "B"])).order_by(Job.title))).all())
+        jobs = list((await s.scalars(select(Job).where(Job.title.in_(["PrefA", "PrefB"])).order_by(Job.title))).all())
     assert len(jobs) == 2
     assert len(prefilled) == 2
     assert set(prefilled) == {j.id for j in jobs}
@@ -370,13 +370,13 @@ async def test_cap_is_cumulative_across_batches(db_session, engine, monkeypatch)
 
     async def fake_extract(batch_text, settings, **kwargs):
         n = batch_text[-1]
-        return make_result(kept=[(make_candidate(title=f"Job {n}", contact_email=f"{n}@e.com"), CandidateOutcome.save)])
+        return make_result(kept=[(make_candidate(title=f"CapJob {n}", contact_email=f"cap{n}@e.com"), CandidateOutcome.save)])
 
     monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
     await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
 
     async with factory() as s:
-        jobs = list((await s.scalars(select(Job).where(Job.title.like("Job %")))).all())
+        jobs = list((await s.scalars(select(Job).where(Job.title.like("CapJob %")))).all())
         job_row = await get_extraction_job(s, job_id)
         batches = await list_extraction_batches(s, job_id)
     assert len(jobs) == 2
