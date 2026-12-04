@@ -1047,6 +1047,7 @@ async def test_extract_single_batch_merges_complement_with_previous_candidate_co
     assert cand.company == "ACME"
     assert cand.salary == "R$ 2.500"
     assert "VT" in (cand.benefits or "")
+    assert result.merge_previous_applied is True
 
 
 @pytest.mark.asyncio
