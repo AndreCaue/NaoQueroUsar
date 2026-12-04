@@ -139,6 +139,7 @@ class ExtractionResult:
     chunks: int
     cap_reached: bool = False
     warning_message: str | None = None
+    merge_previous_applied: bool = False
 
 
 def _fold_city_text(value: str) -> str:
@@ -675,6 +676,7 @@ async def extract_single_batch(
                     kept.append((item, outcome))
 
         # D-14 complement handling (conservative).
+        merge_previous_applied = False
         marker_present = _is_complement_marker(batch_text)
         if marker_present and len(kept) == 1:
             only_candidate, only_outcome = kept[0]
@@ -683,6 +685,7 @@ async def extract_single_batch(
                 merged = _merge_complement_candidate(previous_candidate, only_candidate, batch_text)
             if merged is not None:
                 kept = [(merged, only_outcome)]
+                merge_previous_applied = True
             elif previous_candidate is None:
                 cand, out, reason = _classify_complement_without_target(only_candidate, batch_text)
                 if cand is None:
@@ -750,6 +753,7 @@ async def extract_single_batch(
             chunks=1,
             cap_reached=cap_reached,
             warning_message=warning_message,
+            merge_previous_applied=merge_previous_applied,
         )
     finally:
         if owns_client:

@@ -481,6 +481,8 @@ async def test_d14_complement_updates_previous_saved_job_without_duplicate(db_se
         await s.commit()
         job_id = job.id
 
+    unique_email = f"d14-merge-{job_id.hex[:8]}@e.com"
+
     async def fake_extract(batch_text, settings, **kwargs):
         if batch_text == "b1":
             return make_result(
@@ -491,7 +493,7 @@ async def test_d14_complement_updates_previous_saved_job_without_duplicate(db_se
                             company="ACME",
                             salary=None,
                             benefits=None,
-                            contact_email="d14-merge@e.com",
+                            contact_email=unique_email,
                             city="Americana",
                             source_snippet="Operador ACME Americana",
                         ),
@@ -507,7 +509,7 @@ async def test_d14_complement_updates_previous_saved_job_without_duplicate(db_se
                         company=None,
                         salary="R$ 2.500",
                         benefits="VT e VR",
-                        contact_email="d14-merge@e.com",
+                        contact_email=unique_email,
                         city="Americana",
                         source_snippet="Mesma vaga acima ...",
                     ),
@@ -525,7 +527,7 @@ async def test_d14_complement_updates_previous_saved_job_without_duplicate(db_se
             (
                 await s.scalars(
                     select(Job)
-                    .where(Job.title == "Operador D14 Merge", Job.contact_email == "d14-merge@e.com")
+                    .where(Job.title == "Operador D14 Merge", Job.contact_email == unique_email)
                     .order_by(Job.created_at.asc())
                 )
             ).all()

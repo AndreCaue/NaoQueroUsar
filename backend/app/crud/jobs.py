@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.exc import IntegrityError
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.job import Job, JobStatus
@@ -182,6 +182,32 @@ async def update_job(session: AsyncSession, job: Job, payload) -> Job:
     for k, v in payload.model_dump(exclude_unset=True).items():
         setattr(job, k, v)
     await session.flush()
+    return job
+
+
+async def apply_complement_merge(session: AsyncSession, job_id: uuid.UUID, candidate) -> Job | None:
+    """Apply conservatively merged complement fields to an existing saved job.
+
+    Updates only complement-merge fields and never touches status/publish fields.
+    Caller owns transaction/commit.
+    """
+    values = {
+        "company": candidate.company,
+        "activities": candidate.activities,
+        "requirements": candidate.requirements,
+        "salary": candidate.salary,
+        "benefits": candidate.benefits,
+        "contact_email": candidate.contact_email,
+        "contact_phone": candidate.contact_phone,
+        "updated_at": datetime.now(timezone.utc),
+    }
+    result = await session.execute(update(Job).where(Job.id == job_id).values(**values))
+    await session.flush()
+    if result.rowcount != 1:
+        return None
+    job = await session.get(Job, job_id)
+    if job is not None:
+        await session.refresh(job)
     return job
 
 

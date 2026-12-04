@@ -26,11 +26,11 @@ from app.crud.extraction_jobs import (
     reclaim_stale_running,
     replace_batch_discarded_items,
 )
-from app.crud.jobs import bulk_create_pending
+from app.crud.jobs import apply_complement_merge, bulk_create_pending
 from app.db.session import async_session_factory
 from app.models.extraction_job import ExtractionBatchStatus, ExtractionJobStatus
 from app.services.extraction.client import ExtractionAPIError
-from app.services.extraction.extractor import extract_single_batch
+from app.services.extraction.extractor import extract_single_batch, _merge_complement_candidate
 from app.services.extraction.schema import JobCandidate
 from app.services.social.draft_prefill import ensure_social_drafts
 
@@ -198,14 +198,21 @@ async def run_extraction_job(
 
         # D-14 merge context from persisted previous successful batch (restart-safe) + in-memory fallback
         previous_candidate = None
+        previous_job_id: UUID | None = None
         async with async_session_factory() as session:
             try:
                 ctx = await get_last_merge_context(session, job_id, before_batch_index=batch.batch_index)
                 previous_candidate = _context_to_candidate(ctx)
+                if isinstance(ctx, dict) and ctx.get("job_id"):
+                    try:
+                        previous_job_id = UUID(str(ctx["job_id"]))
+                    except Exception:
+                        previous_job_id = None
                 await session.commit()
             except Exception:
                 await session.rollback()
                 previous_candidate = None
+                previous_job_id = None
 
         try:
             async with asyncio.timeout(settings.EXTRACT_TIMEOUT_SECONDS):
@@ -269,22 +276,106 @@ async def run_extraction_job(
             mapped_rows.append(row)
         rows = mapped_rows
 
-        # Safety net: never insert rows beyond remaining capacity
-        batch_cap_reached = bool(result.cap_reached) or (len(rows) > remaining)
+        merge_target_job_id = previous_job_id
+        merge_apply = (
+            bool(getattr(result, "merge_previous_applied", False))
+            and merge_target_job_id is not None
+            and len(result.kept) == 1
+        )
+        merge_missing_target = (
+            bool(getattr(result, "merge_previous_applied", False))
+            and merge_target_job_id is None
+            and len(result.kept) == 1
+        )
+
+        # Safety net: never insert rows beyond remaining capacity (non-merge path only).
+        batch_cap_reached = bool(result.cap_reached) or ((not merge_apply) and len(rows) > remaining)
         batch_warning = result.warning_message or (cap_warning if batch_cap_reached else None)
-        if len(rows) > remaining:
+        if not merge_apply and len(rows) > remaining:
             rows = rows[:remaining]
             batch_cap_reached = True
             batch_warning = cap_warning
+
+        if merge_missing_target:
+            # D-14 safe fallback: no target id => do not create a duplicate merged save row.
+            # Force manual linkage as needs_review.
+            if rows:
+                rows = [dict(rows[0], status=JobStatus.needs_review)]
+                result.kept = [(result.kept[0][0], CandidateOutcome.save_needs_review)]
+            batch_warning = batch_warning or (
+                "Complemento detectado, mas o alvo anterior nao foi localizado com seguranca; revisar manualmente."
+            )
 
         created_ids: list[UUID] = []
         try:
             async with async_session_factory() as session:
                 try:
                     created_jobs = []
-                    if rows:
-                        created_jobs = await bulk_create_pending(session, rows)
-                    created_ids = [j.id for j in created_jobs]
+                    updated_merge_job = None
+                    merged_candidate = None
+                    kept_for_persistence = result.kept
+
+                    if merge_apply:
+                        merged_candidate = result.kept[0][0]
+                        # Defensive: extractor normally returns already-merged candidate; if not, merge conservatively.
+                        if previous_candidate is not None:
+                            updates: dict[str, Any] = {}
+                            for field in (
+                                "salary",
+                                "benefits",
+                                "activities",
+                                "requirements",
+                                "company",
+                                "contact_email",
+                                "contact_phone",
+                            ):
+                                prev_value = getattr(previous_candidate, field)
+                                comp_value = getattr(merged_candidate, field)
+                                prev_missing = prev_value is None or (isinstance(prev_value, str) and not prev_value.strip())
+                                comp_present = comp_value is not None and (not isinstance(comp_value, str) or comp_value.strip())
+                                prev_present = not prev_missing
+                                if prev_missing and comp_present:
+                                    updates[field] = comp_value
+                                elif prev_present and (comp_value is None or (isinstance(comp_value, str) and not comp_value.strip())):
+                                    # Never overwrite an existing value with empty complement data.
+                                    updates.setdefault(field, prev_value)
+                            # Preserve identity fields from previous when complement is empty.
+                            for field in ("title", "city", "raw_city", "source_snippet"):
+                                prev_value = getattr(previous_candidate, field)
+                                comp_value = getattr(merged_candidate, field)
+                                comp_missing = comp_value is None or (isinstance(comp_value, str) and not comp_value.strip())
+                                prev_present = prev_value is not None and (not isinstance(prev_value, str) or prev_value.strip())
+                                if comp_missing and prev_present:
+                                    updates.setdefault(field, prev_value)
+                            if updates:
+                                merged_candidate = merged_candidate.model_copy(update=updates)
+                        updated_merge_job = await apply_complement_merge(session, merge_target_job_id, merged_candidate)
+                        if updated_merge_job is None:
+                            # Safe fallback: no in-place target row found => insert single needs_review for manual linkage.
+                            fallback_row = {
+                                "title": merged_candidate.title,
+                                "company": merged_candidate.company,
+                                "activities": merged_candidate.activities,
+                                "requirements": merged_candidate.requirements,
+                                "salary": (merged_candidate.salary.strip() if merged_candidate.salary and str(merged_candidate.salary).strip() else "A combinar"),
+                                "benefits": merged_candidate.benefits,
+                                "city": merged_candidate.city,
+                                "contact_email": merged_candidate.contact_email,
+                                "contact_phone": merged_candidate.contact_phone,
+                                "status": JobStatus.needs_review,
+                                "source_snippet": merged_candidate.source_snippet,
+                            }
+                            created_jobs = await bulk_create_pending(session, [fallback_row])
+                            created_ids = [j.id for j in created_jobs]
+                            kept_for_persistence = [(merged_candidate, CandidateOutcome.save_needs_review)]
+                        else:
+                            created_ids = []
+                            kept_for_persistence = [(merged_candidate, result.kept[0][1])]
+                    else:
+                        if rows:
+                            created_jobs = await bulk_create_pending(session, rows)
+                        created_ids = [j.id for j in created_jobs]
+                        kept_for_persistence = result.kept[: len(created_ids)] if len(created_ids) < len(result.kept) else result.kept
 
                     # D-15/D-16 discarded traceability persisted per batch
                     await replace_batch_discarded_items(
@@ -295,13 +386,31 @@ async def run_extraction_job(
                         items=result.discarded,
                     )
 
-                    kept_for_persistence = result.kept[: len(created_ids)] if len(created_ids) < len(result.kept) else result.kept
-                    last_candidate_context = (
-                        _candidate_to_context(kept_for_persistence[-1][0]) if kept_for_persistence else None
-                    )
-
-                    saved_pending = sum(1 for _c, o in kept_for_persistence if str(getattr(o, "value", o)) == "save")
-                    saved_needs_review = sum(1 for _c, o in kept_for_persistence if str(getattr(o, "value", o)) == "save_needs_review")
+                    if merge_apply and updated_merge_job is not None:
+                        last_candidate_context = {
+                            **_candidate_to_context(merged_candidate),
+                            "job_id": str(merge_target_job_id),
+                        }
+                        saved_pending = 0
+                        saved_needs_review = 0
+                    elif merge_apply and updated_merge_job is None:
+                        last_candidate_context = (
+                            {**_candidate_to_context(kept_for_persistence[-1][0]), "job_id": str(created_ids[-1])}
+                            if kept_for_persistence and created_ids
+                            else None
+                        )
+                        saved_pending = sum(1 for _c, o in kept_for_persistence if str(getattr(o, "value", o)) == "save")
+                        saved_needs_review = sum(1 for _c, o in kept_for_persistence if str(getattr(o, "value", o)) == "save_needs_review")
+                    else:
+                        last_candidate_context = (
+                            {**_candidate_to_context(kept_for_persistence[-1][0]), "job_id": str(created_ids[-1])}
+                            if kept_for_persistence and created_ids
+                            else (
+                                _candidate_to_context(kept_for_persistence[-1][0]) if kept_for_persistence else None
+                            )
+                        )
+                        saved_pending = sum(1 for _c, o in kept_for_persistence if str(getattr(o, "value", o)) == "save")
+                        saved_needs_review = sum(1 for _c, o in kept_for_persistence if str(getattr(o, "value", o)) == "save_needs_review")
 
                     await mark_batch_ok(
                         session,
