@@ -219,3 +219,89 @@ async def test_retry_rejects_non_failed_batch_with_409(client, admin_password, d
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 409
+
+
+@pytest.mark.asyncio
+
+@pytest.mark.asyncio
+async def test_status_resumes_orphaned_queued_job(client, admin_password, db_session, monkeypatch):
+    token = await _get_admin_token(client, admin_password)
+
+    created = {"count": 0}
+
+    async def fake_runner_capture(job_id):
+        return None
+
+    def capture_create_task(coro):
+        created["count"] += 1
+        try:
+            coro.close()
+        except Exception:
+            pass
+        return object()
+
+    monkeypatch.setattr(extract_module, "run_extraction_job", fake_runner_capture)
+    monkeypatch.setattr(extract_module.asyncio, "create_task", capture_create_task)
+
+    job = await create_extraction_job_with_batches(
+        db_session,
+        original_text="origem",
+        normalized_text="l1",
+        batch_texts=["l1"],
+        max_jobs=10,
+    )
+    # orphaned queued job: queued batch, no running, no lease, not cancelled
+    job.status = ExtractionJobStatus.queued
+    job.cancel_requested = False
+    job.runner_lease_token = None
+    job.runner_lease_expires_at = None
+    await db_session.commit()
+
+    resp = await client.get(
+        f"/api/v1/admin/extractions/{job.id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200
+    assert created["count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_status_does_not_resume_when_active_lease_exists(client, admin_password, db_session, monkeypatch):
+    from datetime import timedelta
+
+    token = await _get_admin_token(client, admin_password)
+    captured: list = []
+
+    async def fake_runner_capture(job_id):
+        return None
+
+    def capture_create_task(coro):
+        captured.append(True)
+        try:
+            coro.close()
+        except Exception:
+            pass
+        return object()
+
+    monkeypatch.setattr(extract_module, "run_extraction_job", fake_runner_capture)
+    monkeypatch.setattr(extract_module.asyncio, "create_task", capture_create_task)
+
+    job = await create_extraction_job_with_batches(
+        db_session,
+        original_text="origem",
+        normalized_text="l1",
+        batch_texts=["l1"],
+        max_jobs=10,
+    )
+    job.status = ExtractionJobStatus.queued
+    job.cancel_requested = False
+    job.runner_lease_token = "active-lease"
+    job.runner_lease_expires_at = datetime.now(timezone.utc) + timedelta(seconds=300)
+    await db_session.commit()
+
+    resp = await client.get(
+        f"/api/v1/admin/extractions/{job.id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200
+    assert len(captured) == 0

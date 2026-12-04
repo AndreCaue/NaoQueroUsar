@@ -59,6 +59,7 @@ export default function ExtractForm() {
   const [notice, setNotice] = useState<string | null>(null);
   const jobRef = useRef<ExtractionJob | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pollInFlightRef = useRef(false);
 
   const stopPolling = () => {
     if (pollTimerRef.current) {
@@ -110,8 +111,13 @@ export default function ExtractForm() {
         stopPolling();
         return;
       }
+      if (pollInFlightRef.current) return;
+      pollInFlightRef.current = true;
       try {
         const next = await getExtractionJob(authToken, jobId);
+        if (jobRef.current?.id !== jobId) {
+          return;
+        }
         setJob(next);
         jobRef.current = next;
         if (isTerminal(next.status)) {
@@ -120,6 +126,8 @@ export default function ExtractForm() {
       } catch (err) {
         stopPolling();
         handleApiError(err, "Erro ao consultar status da extração");
+      } finally {
+        pollInFlightRef.current = false;
       }
     }, 2000);
   };

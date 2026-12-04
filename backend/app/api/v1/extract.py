@@ -8,6 +8,7 @@ replacement for the legacy synchronous ExtractSummaryResponse contract.
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -25,6 +26,7 @@ from app.crud.extraction_jobs import (
 )
 from app.db.session import get_session
 from app.deps import require_admin
+from app.models.extraction_job import ExtractionBatchStatus
 from app.schemas.extract import (
     ALERT_CAP_REACHED,
     ExtractRequest,
@@ -209,6 +211,22 @@ async def get_extraction_job_status(
     )
     if reclaimed:
         await session.commit()
+        job = await get_extraction_job(session, job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job de extracao nao encontrado.")
+
+    batches = await list_extraction_batches(session, job_id)
+    now = datetime.now(timezone.utc)
+    has_queued = any(b.status == ExtractionBatchStatus.queued for b in batches)
+    has_running = any(b.status == ExtractionBatchStatus.running for b in batches)
+    lease_active = bool(
+        job.runner_lease_token
+        and job.runner_lease_expires_at
+        and job.runner_lease_expires_at > now
+    )
+    if has_queued and not has_running and not job.cancel_requested and not lease_active:
+        asyncio.create_task(run_extraction_job(job_id))
+
     return await _load_job_response(session, job_id)
 
 
