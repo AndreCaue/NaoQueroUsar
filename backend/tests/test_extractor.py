@@ -1073,7 +1073,12 @@ async def test_extract_single_batch_respects_max_jobs_remaining_cumulative():
         clean_row(title="Recepcionista", contact_email="c@empresa.com"),
     ]
     fake = FakeGroq([rows_response(rows)])
-    result = await extract_single_batch("texto com 3 vagas", settings, client=fake, sleep=SleepRecorder(), max_jobs_remaining=1)
+    batch_text = (
+        "Operador de Produção Empresa X Operar máquina. Ensino médio. Salário R$ 2.000. VR, VT Americana a@empresa.com (11) 91234-5678\n"
+        "Auxiliar de Limpeza Empresa X Operar máquina. Ensino médio. Salário R$ 2.000. VR, VT Americana b@empresa.com (11) 91234-5678\n"
+        "Recepcionista Empresa X Operar máquina. Ensino médio. Salário R$ 2.000. VR, VT Americana c@empresa.com (11) 91234-5678\n"
+    )
+    result = await extract_single_batch(batch_text, settings, client=fake, sleep=SleepRecorder(), max_jobs_remaining=1)
     assert len(result.kept) == 1
     assert result.cap_reached is True
     assert result.warning_message and "limite" in result.warning_message.lower()
