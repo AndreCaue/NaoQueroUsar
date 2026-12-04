@@ -84,22 +84,6 @@ export interface JobListResponse {
   available_cities: string[];
 }
 
-/**
- * Summary of job extraction results.
- */
-export interface ExtractSummary {
-  saved_pending: number;
-  saved_needs_review: number;
-  discarded: Array<{ reason: string; snippet: string }>;
-  divergent: boolean;
-  detected_count: number | null;
-  extracted_count: number;
-  truncated: boolean;
-  model_used: string;
-  chunks: number;
-  alerts: string[];
-}
-
 export type ExtractionJobStatus =
   | "queued"
   | "running"
@@ -251,27 +235,6 @@ export async function loginAdmin(password: string, cfToken: string): Promise<str
     throw new Error("Token não recebido");
   }
   return body.access_token;
-}
-
-/**
- * Extract jobs from raw text using the Groq LLM.
- * Emits ExtractSummary with saved_pending, saved_needs_review, etc.
- */
-export async function extractJobs(token: string, text: string): Promise<ExtractSummary> {
-  const res = await fetch(`${API}/api/v1/admin/extract`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ text }),
-  });
-
-  if (!res.ok) {
-    throw new ApiError(await readError(res), res.status);
-  }
-
-  return (await res.json()) as ExtractSummary;
 }
 
 /**
