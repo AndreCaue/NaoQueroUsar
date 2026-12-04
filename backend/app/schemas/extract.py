@@ -9,6 +9,9 @@ alert and the discarded-count notice. Templates are module constants so
 tests can match them verbatim instead of hardcoding duplicated strings.
 """
 
+from datetime import datetime
+from uuid import UUID
+
 from pydantic import BaseModel, Field
 
 # --- pt-BR alert format templates (D-07) -----------------------------------
@@ -25,6 +28,11 @@ ALERT_DISCARDED = "{n} vaga(s) descartada(s) — veja os motivos abaixo."
 ALERT_MAX_JOBS = (
     "⚠️ O envio excedeu o limite de vagas por extração — parte do conteúdo "
     "foi descartado; cole o restante em um novo envio."
+)
+ALERT_CAP_REACHED = (
+    "Limite de {max_jobs} vagas por extração atingido. As vagas até o limite foram "
+    "mantidas e o texto original foi preservado. Divida o texto restante em uma nova "
+    "extração ou ajuste EXTRACT_MAX_JOBS."
 )
 
 
@@ -59,3 +67,54 @@ class ExtractSummaryResponse(BaseModel):
     model_used: str
     chunks: int
     alerts: list[str]
+
+
+class ExtractionDiscardedItemResponse(BaseModel):
+    batch_index: int
+    reason: str
+    snippet: str
+
+
+class ExtractionBatchResponse(BaseModel):
+    id: UUID
+    batch_index: int
+    status: str
+    attempt_count: int
+    saved_pending: int
+    saved_needs_review: int
+    discarded_count: int
+    discarded_items: list[ExtractionDiscardedItemResponse] = Field(default_factory=list)
+    cap_reached: bool = False
+    detected_count: int | None = None
+    extracted_count: int
+    truncated: bool
+    divergent: bool
+    model_used: str | None = None
+    error_message: str | None = None
+    warning_message: str | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+class ExtractionJobResponse(BaseModel):
+    id: UUID
+    status: str
+    cancel_requested: bool
+    total_batches: int
+    completed_batches: int
+    failed_batches: int
+    saved_pending: int
+    saved_needs_review: int
+    discarded_count: int
+    discarded_items: list[ExtractionDiscardedItemResponse] = Field(default_factory=list)
+    cap_reached: bool = False
+    chunks: int
+    max_jobs: int
+    model_used: str | None = None
+    error_message: str | None = None
+    warning_message: str | None = None
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    batches: list[ExtractionBatchResponse] = Field(default_factory=list)

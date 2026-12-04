@@ -40,12 +40,14 @@ class Settings(BaseSettings):
     GROQ_MODEL: str = "openai/gpt-oss-20b"
     GROQ_MODEL_FALLBACK: str = "openai/gpt-oss-120b"
     GROQ_TIMEOUT_SECONDS: int = 60
-    # Extraction caps/throttling (EXTR-04, PITFALL 10)
-    EXTRACT_MAX_TEXT_BYTES: int = 262144      # 256 KB paste cap
-    EXTRACT_MAX_JOBS: int = 50                # per-extract job cap
+    # Extraction caps/throttling (EXTR-04, PITFALL 10, D-05/D-06)
+    EXTRACT_MAX_TEXT_BYTES: int = 5_242_880   # 5 MB technical safeguard (not low product cap)
+    EXTRACT_MAX_JOBS: int = 500               # high configurable per-extraction ceiling (D-06)
+    EXTRACT_MAX_BATCHES: int = 200            # technical safeguard for async jobs
     EXTRACT_CHUNK_MAX_TOKENS: int = 3500      # ~chars/4 heuristic; free TPM is 8K
     EXTRACT_CHUNK_DELAY_SECONDS: float = 2.5  # RPM 30 => >=2s between calls
-    EXTRACT_TIMEOUT_SECONDS: int = 180        # overall sync request budget (D-01)
+    EXTRACT_TIMEOUT_SECONDS: int = 180        # per-batch/legacy technical timeout constant
+    EXTRACT_STALE_RUNNING_SECONDS: int = 300  # stale-run recovery threshold (D-01/D-03)
 
     # Cloudflare Turnstile + rate limiting (Phase 3 — SECR-01/02/03)
     TURNSTILE_SECRET_KEY: str = ""
