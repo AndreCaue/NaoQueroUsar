@@ -174,4 +174,4 @@ This document evolves at phase transitions and milestone boundaries.
 
 ---
 
-_Last updated: 2026-12-03 after Milestone v1.6 completion and Milestone v1.7 started (Chatbot Revisão e Melhoria)_
+_Last updated: 2026-12-05 after Phase 40 execution (structured outputs and no-hallucination policy verified)_
