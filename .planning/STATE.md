@@ -4,8 +4,8 @@ milestone: v1.7
 milestone_name: Chatbot Revisão e Melhoria
 status: executing
 stopped_at: Phase 40 context gathered
-last_updated: "2026-12-05T15:48:20.847Z"
-last_activity: 2026-12-05 -- Phase 40 planning complete
+last_updated: "2026-12-05T18:30:20.236Z"
+last_activity: 2026-12-05 -- Phase 40 execution started
 progress:
   total_phases: 3
   completed_phases: 2
@@ -21,14 +21,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-03)
 
 **Core value:** Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos — sem cadastro, sem login, sem fricção.
-**Current focus:** Phase 39 — administrative-extraction-engine
+**Current focus:** Phase 40 — structured-outputs-and-no-hallucination-policy
 
 ## Current Position
 
-Phase: 39 (administrative-extraction-engine) — EXECUTING
-Plan: 1 of 8
-Status: Ready to execute
-Last activity: 2026-12-05 -- Phase 40 planning complete
+Phase: 40 (structured-outputs-and-no-hallucination-policy) — EXECUTING
+Plan: 1 of 3
+Status: Executing Phase 40
+Last activity: 2026-12-05 -- Phase 40 execution started
 
 ## Performance Metrics
 
