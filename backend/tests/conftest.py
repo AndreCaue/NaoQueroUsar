@@ -204,22 +204,24 @@ async def engine():
 async def db_session(engine):
     """An isolated ``AsyncSession`` wrapped in a rolled-back transaction.
 
-    The ``jobs`` table is cleared at the start of the transaction so tests see
-    a deterministic empty table; the teardown rollback discards everything.
+    Runner code commits via its own sessions, so cleanup must be committed in a
+    separate connection (not the rolled-back test transaction) to prevent leaks.
     """
+    # Cleanup rows committed by runner sessions in previous tests.
+    async with engine.begin() as cleanup_conn:
+        await cleanup_conn.execute(text("DELETE FROM extraction_discarded_items"))
+        await cleanup_conn.execute(text("DELETE FROM extraction_job_batches"))
+        await cleanup_conn.execute(text("DELETE FROM extraction_jobs"))
+        await cleanup_conn.execute(text("DELETE FROM jobs"))
+
     conn = await engine.connect()
     trans = await conn.begin()
     session = AsyncSession(
         bind=conn,
         expire_on_commit=False,
         join_transaction_mode="create_savepoint",
-        )
+    )
     try:
-        # Phase 39: extraction tables reference each other; clear children first.
-        await session.execute(text("DELETE FROM extraction_discarded_items"))
-        await session.execute(text("DELETE FROM extraction_job_batches"))
-        await session.execute(text("DELETE FROM extraction_jobs"))
-        await session.execute(text("DELETE FROM jobs"))
         yield session
     finally:
         await session.close()
