@@ -594,7 +594,8 @@ async def test_overlong_optional_fields_are_truncated_to_column_widths():
     candidate, outcome = result.kept[0]
     assert outcome == CandidateOutcome.save_needs_review
     assert len(candidate.company) == 150
-    assert len(candidate.salary) == 80
+    # Clipped then semantically validated: implausible huge number => safe default + needs_review.
+    assert candidate.salary == "A combinar"
 
 
 async def test_blank_city_is_flagged_for_review():
@@ -894,7 +895,7 @@ async def test_explicit_salary_trimmed_and_preserved():
 
     assert len(result.kept) == 1
     candidate, outcome = result.kept[0]
-    assert candidate.salary == "R$ 3.500"
+    assert candidate.salary == "R$ 3.500,00"
     assert outcome == CandidateOutcome.save
 
 
@@ -1045,7 +1046,7 @@ async def test_extract_single_batch_merges_complement_with_previous_candidate_co
     cand, _outcome = result.kept[0]
     # merged into previous context (fills missing fields) without overwriting
     assert cand.company == "ACME"
-    assert cand.salary == "R$ 2.500"
+    assert cand.salary == "R$ 2.500,00"
     assert "VT" in (cand.benefits or "")
     assert result.merge_previous_applied is True
 
@@ -1084,3 +1085,112 @@ async def test_extract_single_batch_respects_max_jobs_remaining_cumulative():
     assert result.cap_reached is True
     assert result.warning_message and "limite" in result.warning_message.lower()
     assert "divida o texto restante" in result.warning_message.lower() or "nova extracao" in result.warning_message.lower()
+
+
+# ---------------------------------------------------------------------------
+# Phase 40: structured outputs / no-hallucination semantic integration
+# ---------------------------------------------------------------------------
+
+
+async def test_grounded_malformed_email_is_cleaned_and_phone_keeps_row():
+    # D-09: grounded but malformed email is cleaned; valid grounded phone keeps row.
+    paste = CLEAN_PASTE.replace("rh@empresa.com", "rh@empresa")
+    row = clean_row(contact_email="rh@empresa", contact_phone="(11) 91234-5678")
+    fake = FakeGroq([rows_response([row])])
+    result = await extract_jobs(paste, make_settings(), client=fake, sleep=SleepRecorder())
+
+    assert len(result.kept) == 1
+    candidate, outcome = result.kept[0]
+    assert candidate.contact_email is None
+    assert candidate.contact_phone == "+5511912345678"
+    # cleaned invalid contact => needs_review reason recorded (row kept)
+    assert outcome == CandidateOutcome.save_needs_review
+
+
+async def test_malformed_email_and_invalid_or_ungrounded_phone_discards_row():
+    # D-09/D-05: no valid contact remains => discard.
+    paste = CLEAN_PASTE.replace("rh@empresa.com\n(11) 91234-5678\n", "rh@empresa\n")
+    row = clean_row(contact_email="rh@empresa", contact_phone=None)
+    fake = FakeGroq([rows_response([row])])
+    result = await extract_jobs(paste, make_settings(), client=fake, sleep=SleepRecorder())
+
+    assert result.kept == []
+    assert len(result.discarded) == 1
+    assert result.discarded[0]["reason"] == "sem contato válido"
+
+
+async def test_grounded_salary_2500_normalized_to_canonical_save():
+    # D-07/D-01: grounded salary normalizes to canonical text.
+    paste = CLEAN_PASTE.replace("R$ 2.000", "2500")
+    row = clean_row(salary="2500")
+    fake = FakeGroq([rows_response([row])])
+    result = await extract_jobs(paste, make_settings(), client=fake, sleep=SleepRecorder())
+
+    assert len(result.kept) == 1
+    candidate, outcome = result.kept[0]
+    assert candidate.salary == "R$ 2.500,00"
+    assert outcome == CandidateOutcome.save
+
+
+async def test_grounded_ambiguous_salary_becomes_needs_review_with_reason():
+    # D-02/D-08/D-10: ambiguous grounded salary => best-effort + needs_review with explicit reason.
+    paste = CLEAN_PASTE.replace("R$ 2.000", "até 2 mil")
+    row = clean_row(salary="até 2 mil")
+    fake = FakeGroq([rows_response([row])])
+    result = await extract_jobs(paste, make_settings(), client=fake, sleep=SleepRecorder())
+
+    assert len(result.kept) == 1
+    candidate, outcome = result.kept[0]
+    assert "2.000,00" in candidate.salary
+    assert outcome == CandidateOutcome.save_needs_review
+    from app.services.extraction.semantic import normalize_salary_text
+    assert "salário ambíguo" in (normalize_salary_text("até 2 mil").reason or "")
+
+
+async def test_ungrounded_salary_not_normalized_becomes_a_combinar(monkeypatch):
+    # D-07: ungrounded salary must NOT be normalized from hallucinated value.
+    from app.services.extraction import extractor as extractor_mod
+
+    called = {"n": 0}
+    real = extractor_mod.normalize_salary_text
+
+    def spy(value):
+        called["n"] += 1
+        return real(value)
+
+    monkeypatch.setattr(extractor_mod, "normalize_salary_text", spy)
+    paste = CLEAN_PASTE.replace("R$ 2.000. ", "")
+    row = clean_row(salary="Salário secreto inventado")
+    fake = FakeGroq([rows_response([row])])
+    result = await extract_jobs(paste, make_settings(), client=fake, sleep=SleepRecorder())
+
+    assert called["n"] == 0
+    candidate, outcome = result.kept[0]
+    assert candidate.salary == "A combinar"
+    assert outcome == CandidateOutcome.save_needs_review
+    # reason includes campo 'salary' não confere com o texto-fonte
+
+
+async def test_salary_normalization_preserves_original():
+    # D-04: when normalization changes grounded salary, preserve original.
+    paste = CLEAN_PASTE.replace("R$ 2.000", "2500")
+    row = clean_row(salary="2500")
+    fake = FakeGroq([rows_response([row])])
+    result = await extract_jobs(paste, make_settings(), client=fake, sleep=SleepRecorder())
+
+    candidate, outcome = result.kept[0]
+    assert candidate.salary == "R$ 2.500,00"
+    assert candidate.salary_original == "2500"
+    assert outcome == CandidateOutcome.save
+
+
+async def test_extract_single_batch_zero_valid_returns_d15_alert():
+    # D-15: zero valid jobs with text present => warning, no invented rows.
+    row = clean_row(contact_email=None, contact_phone=None)
+    fake = FakeGroq([rows_response([row])])
+    result = await extract_single_batch(CLEAN_PASTE, make_settings(), client=fake, sleep=SleepRecorder())
+
+    assert result.kept == []
+    assert len(result.discarded) >= 1
+    assert result.warning_message is not None
+    assert "Nenhuma vaga válida identificada" in result.warning_message
