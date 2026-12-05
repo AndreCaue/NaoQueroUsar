@@ -460,6 +460,10 @@ async def run_extraction_job(
                             saved_pending = sum(1 for _c, o in kept_for_persistence if str(getattr(o, "value", o)) == "save")
                             saved_needs_review = sum(1 for _c, o in kept_for_persistence if str(getattr(o, "value", o)) == "save_needs_review")
 
+                        # D-15: zero-valid batch stays OK but must surface actionable pt-BR alert.
+                        if len(kept_for_persistence) == 0 and result.warning_message and not batch_warning:
+                            batch_warning = result.warning_message
+
                         await mark_batch_ok(
                             session,
                             job_id,

@@ -883,3 +883,97 @@ async def test_d14_merge_does_not_overwrite_existing_nonempty_fields(db_session,
     assert saved_job.salary == "R$ 2.000"
     assert saved_job.benefits == "VR"
     assert saved_job.title == "Operador D14 Guard"
+
+
+@pytest.mark.asyncio
+async def test_zero_valid_jobs_batch_ok_with_alert_and_no_invented_rows(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(
+            s,
+            original_text="texto com vaga sem contato",
+            normalized_text="lote-sem-contato",
+            batch_texts=["lote-sem-contato"],
+            max_jobs=50,
+        )
+        await s.commit()
+        job_id = job.id
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        return make_result(
+            kept=[],
+            discarded=[{"reason": "sem contato válido", "snippet": "trecho sem contato"}],
+            warning_message="Nenhuma vaga válida identificada neste lote. Confira os motivos dos descartes e o texto original.",
+            detected_count=1,
+            extracted_count=1,
+        )
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        batches = await list_extraction_batches(s, job_id)
+        job_row = await get_extraction_job(s, job_id)
+        jobs = list((await s.scalars(select(Job))).all())
+        discarded_items = await list_extraction_discarded_items(s, job_id)
+
+    assert len(batches) == 1
+    batch = batches[0]
+    assert batch.status == ExtractionBatchStatus.ok
+    assert batch.saved_pending == 0
+    assert batch.saved_needs_review == 0
+    assert batch.discarded_count == 1
+    assert batch.warning_message and "Nenhuma vaga válida identificada" in batch.warning_message
+    assert job_row.warning_message and "Nenhuma vaga válida identificada" in job_row.warning_message
+    assert jobs == []
+    assert len(discarded_items) == 1
+    assert discarded_items[0].reason == "sem contato válido"
+
+
+@pytest.mark.asyncio
+async def test_invalid_schema_batch_failure_preserves_previous_batch(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+    from app.services.extraction.client import ExtractionAPIError
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(
+            s,
+            original_text="orig",
+            normalized_text="l1\n\nl2",
+            batch_texts=["l1", "l2"],
+            max_jobs=50,
+        )
+        await s.commit()
+        job_id = job.id
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        if batch_text == "l1":
+            return make_result(
+                kept=[(make_candidate(title="Vaga OK L1", contact_email="okl1@e.com"), CandidateOutcome.save)]
+            )
+        raise ExtractionAPIError("Resposta do LLM inválida mesmo após correção.", model="openai/gpt-oss-20b")
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        batches = await list_extraction_batches(s, job_id)
+        job_row = await get_extraction_job(s, job_id)
+        jobs = list((await s.scalars(select(Job).where(Job.title == "Vaga OK L1"))).all())
+
+    assert [b.status for b in batches] == [ExtractionBatchStatus.ok, ExtractionBatchStatus.failed]
+    assert len(jobs) == 1
+    assert job_row.saved_pending == 1
+    assert batches[1].error_message and "inválida mesmo após correção" in batches[1].error_message
+    assert job_row.status == ExtractionJobStatus.partial
