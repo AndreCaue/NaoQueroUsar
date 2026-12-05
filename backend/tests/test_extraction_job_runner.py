@@ -1,4 +1,5 @@
 ﻿import asyncio
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -18,7 +19,7 @@ from app.crud.extraction_jobs import (
     reset_failed_batch_for_retry,
 )
 from app.models.extraction_job import ExtractionBatchStatus, ExtractionJobStatus
-from app.models.job import Job
+from app.models.job import Job, JobStatus
 from app.services.extraction.extractor import CandidateOutcome, ExtractionResult
 from app.services.extraction.schema import JobCandidate
 
@@ -634,3 +635,251 @@ async def test_unrecoverable_persist_failure_marks_batch_failed_and_stops(db_ses
     assert batches[1].status == ExtractionBatchStatus.queued
     assert job_row.status in {ExtractionJobStatus.partial, ExtractionJobStatus.failed}
     assert jobs == []
+
+@pytest.mark.asyncio
+async def test_d14_missing_merge_target_falls_back_to_manual_review_without_crash(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(
+            s,
+            original_text="orig",
+            normalized_text="b1\n\nb2",
+            batch_texts=["b1", "b2"],
+            max_jobs=50,
+        )
+        await s.commit()
+        job_id = job.id
+
+    async def fake_get_last_merge_context(session, *, job_id, before_batch_index):
+        return {
+            "title": "Base D14",
+            "company": "ACME",
+            "city": "Americana",
+            "source_snippet": "Base snippet",
+            "raw_city": "Americana",
+        }
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        if batch_text == "b1":
+            return make_result(
+                kept=[(
+                    make_candidate(
+                        title="Base D14",
+                        company="ACME",
+                        contact_email="d14-missing-target@e.com",
+                        salary=None,
+                        benefits=None,
+                        source_snippet="Base D14 Americana",
+                    ),
+                    CandidateOutcome.save,
+                )]
+            )
+        return make_result(
+            kept=[(
+                make_candidate(
+                    title="Base D14",
+                    company=None,
+                    contact_email="d14-missing-target@e.com",
+                    salary="R$ 2.500",
+                    benefits="VT",
+                    source_snippet="Mesma vaga acima",
+                ),
+                CandidateOutcome.save,
+            )],
+            merge_previous_applied=True,
+        )
+
+    monkeypatch.setattr(runner_mod, "get_last_merge_context", fake_get_last_merge_context)
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        jobs = list(
+            (
+                await s.scalars(
+                    select(Job)
+                    .where(Job.title == "Base D14", Job.contact_email == "d14-missing-target@e.com")
+                    .order_by(Job.created_at.asc(), Job.id.asc())
+                )
+            ).all()
+        )
+        job_row = await get_extraction_job(s, job_id)
+        batches = await list_extraction_batches(s, job_id)
+
+    assert len(jobs) == 2
+    fallback_row = next(j for j in jobs if j.salary == "R$ 2.500")
+    assert fallback_row.status == JobStatus.needs_review
+    assert job_row.status != ExtractionJobStatus.running
+    assert batches[1].status == ExtractionBatchStatus.ok
+    assert "alvo anterior nao foi localizado" in (batches[1].warning_message or "").lower()
+
+
+@pytest.mark.asyncio
+async def test_d14_merge_target_not_found_falls_back_to_manual_review_without_crash(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(
+            s,
+            original_text="orig",
+            normalized_text="b1\n\nb2",
+            batch_texts=["b1", "b2"],
+            max_jobs=50,
+        )
+        await s.commit()
+        job_id = job.id
+
+    missing_target_id = str(uuid.uuid4())
+
+    async def fake_get_last_merge_context(session, *, job_id, before_batch_index):
+        return {
+            "job_id": missing_target_id,
+            "title": "Base D14",
+            "company": "ACME",
+            "city": "Americana",
+            "source_snippet": "Base snippet",
+            "raw_city": "Americana",
+        }
+
+    async def fake_apply_complement_merge(session, target_job_id, candidate):
+        return None
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        if batch_text == "b1":
+            return make_result(
+                kept=[(
+                    make_candidate(
+                        title="Base D14",
+                        company="ACME",
+                        contact_email="d14-target-missing-row@e.com",
+                        salary=None,
+                        benefits=None,
+                        source_snippet="Base D14 Americana",
+                    ),
+                    CandidateOutcome.save,
+                )]
+            )
+        return make_result(
+            kept=[(
+                make_candidate(
+                    title="Base D14",
+                    company=None,
+                    contact_email="d14-target-missing-row@e.com",
+                    salary="R$ 2.500",
+                    benefits="VT",
+                    source_snippet="Mesma vaga acima",
+                ),
+                CandidateOutcome.save,
+            )],
+            merge_previous_applied=True,
+        )
+
+    monkeypatch.setattr(runner_mod, "get_last_merge_context", fake_get_last_merge_context)
+    monkeypatch.setattr(runner_mod, "apply_complement_merge", fake_apply_complement_merge)
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        jobs = list(
+            (
+                await s.scalars(
+                    select(Job)
+                    .where(Job.title == "Base D14", Job.contact_email == "d14-target-missing-row@e.com")
+                    .order_by(Job.created_at.asc(), Job.id.asc())
+                )
+            ).all()
+        )
+        job_row = await get_extraction_job(s, job_id)
+        batches = await list_extraction_batches(s, job_id)
+
+    assert len(jobs) == 2
+    fallback_row = next(j for j in jobs if j.salary == "R$ 2.500")
+    assert fallback_row.status == JobStatus.needs_review
+    assert batches[1].status == ExtractionBatchStatus.ok
+    assert batches[1].saved_needs_review == 1
+    assert batches[1].saved_pending == 0
+    assert job_row.status != ExtractionJobStatus.running
+
+@pytest.mark.asyncio
+async def test_d14_merge_does_not_overwrite_existing_nonempty_fields(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(
+            s,
+            original_text="orig",
+            normalized_text="b1\n\nb2",
+            batch_texts=["b1", "b2"],
+            max_jobs=50,
+        )
+        await s.commit()
+        job_id = job.id
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        if batch_text == "b1":
+            return make_result(
+                kept=[(
+                    make_candidate(
+                        title="Operador D14 Guard",
+                        company="ACME",
+                        salary="R$ 2.000",
+                        benefits=None,
+                        contact_email="d14-guard@e.com",
+                        city="Americana",
+                        source_snippet="Operador ACME Americana",
+                    ),
+                    CandidateOutcome.save,
+                )]
+            )
+        return make_result(
+            kept=[(
+                make_candidate(
+                    title="Operador D14 Guard",
+                    company="OUTRA EMPRESA",
+                    salary="R$ 9.999",
+                    benefits="VR",
+                    contact_email="d14-guard@e.com",
+                    city="Americana",
+                    source_snippet="Mesma vaga acima ...",
+                ),
+                CandidateOutcome.save,
+            )],
+            merge_previous_applied=True,
+        )
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        jobs = list(
+            (
+                await s.scalars(
+                    select(Job)
+                    .where(Job.title == "Operador D14 Guard", Job.contact_email == "d14-guard@e.com")
+                    .order_by(Job.created_at.asc(), Job.id.asc())
+                )
+            ).all()
+        )
+
+    assert len(jobs) == 1
+    saved_job = jobs[0]
+    assert saved_job.company == "ACME"
+    assert saved_job.salary == "R$ 2.000"
+    assert saved_job.benefits == "VR"
+    assert saved_job.title == "Operador D14 Guard"

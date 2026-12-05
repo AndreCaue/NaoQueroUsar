@@ -191,22 +191,38 @@ async def apply_complement_merge(session: AsyncSession, job_id: uuid.UUID, candi
     Updates only complement-merge fields and never touches status/publish fields.
     Caller owns transaction/commit.
     """
-    values = {
-        "company": candidate.company,
-        "activities": candidate.activities,
-        "requirements": candidate.requirements,
-        "salary": candidate.salary,
-        "benefits": candidate.benefits,
-        "contact_email": candidate.contact_email,
-        "contact_phone": candidate.contact_phone,
-        "updated_at": datetime.now(timezone.utc),
-    }
-    result = await session.execute(update(Job).where(Job.id == job_id).values(**values))
-    await session.flush()
-    if result.rowcount != 1:
-        return None
     job = await session.get(Job, job_id)
-    if job is not None:
+    if job is None:
+        return None
+
+    def _present(v):
+        if v is None:
+            return False
+        if isinstance(v, str):
+            s = v.strip()
+            return bool(s) and s.lower() != "a combinar"
+        return True
+
+    def _missing(v):
+        if v is None:
+            return True
+        if isinstance(v, str):
+            s = v.strip()
+            return (not s) or s.lower() == "a combinar"
+        return False
+
+    changed = False
+    for field in ("company", "activities", "requirements", "salary", "benefits", "contact_email", "contact_phone"):
+        new_val = getattr(candidate, field, None)
+        cur_val = getattr(job, field)
+        if _present(new_val) and _missing(cur_val):
+            setattr(job, field, new_val)
+            changed = True
+
+    if changed:
+        job.updated_at = datetime.now(timezone.utc)
+    await session.flush()
+    if changed:
         await session.refresh(job)
     return job
 
