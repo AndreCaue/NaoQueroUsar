@@ -73,6 +73,7 @@ def _candidate_to_context(candidate: JobCandidate) -> dict[str, Any]:
         "contact_email": candidate.contact_email,
         "contact_phone": candidate.contact_phone,
         "source_snippet": candidate.source_snippet,
+        "salary_original": getattr(candidate, "salary_original", None),
     }
 
 
@@ -93,6 +94,7 @@ def _context_to_candidate(context: dict[str, Any] | None) -> JobCandidate | None
             contact_phone=context.get("contact_phone"),
             source_snippet=str(context.get("source_snippet") or "").strip() or "(contexto lote anterior)",
             raw_city=context.get("raw_city"),
+            salary_original=context.get("salary_original"),
         )
     except Exception:
         return None
