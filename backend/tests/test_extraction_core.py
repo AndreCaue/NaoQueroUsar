@@ -226,3 +226,71 @@ def test_chunk_does_not_split_protected_contact_tokens():
     # no chunk should end/start inside the phone/url/email token
     for token in ["(19) 99888-7766", "recrutamento@empresa.com.br", "https://empresa.com.br/vagas?cargo=operador&id=12345"]:
         assert sum(1 for c in chunks if token in c) == 1
+
+
+# ---------------------------------------------------------------------------
+# semantic.normalize_salary_text / validate_contact_email (Phase 40, ADM-AI-07/06)
+# ---------------------------------------------------------------------------
+
+from app.services.extraction.semantic import (
+    SalaryAssessment,
+    normalize_salary_text,
+    validate_contact_email,
+)
+
+
+def test_normalize_salary_canonical_fixed_amount():
+    out = normalize_salary_text("2500")
+    assert isinstance(out, SalaryAssessment)
+    assert out.canonical == "R$ 2.500,00"
+    assert out.needs_review is False
+    assert out.ambiguous is False
+    assert out.reason is None
+
+
+def test_normalize_salary_canonical_range_preserved():
+    out = normalize_salary_text("R$ 2.000,00 a R$ 3.000,00")
+    assert out.canonical == "R$ 2.000,00 a R$ 3.000,00"
+    assert out.needs_review is False
+    assert out.ambiguous is False
+
+
+@pytest.mark.parametrize("raw", ["até 2 mil", "2k + comissão", "a partir de R$ 1.800", "ganhos de até R$ 3.000"])
+def test_normalize_salary_ambiguous_marks_needs_review(raw):
+    out = normalize_salary_text(raw)
+    assert out.canonical  # best-effort text present
+    assert out.needs_review is True
+    assert out.ambiguous is True
+    assert out.reason is not None
+    assert "ambíguo" in out.reason.lower() or "ambigua" in out.reason.lower()
+    assert out.original == raw.strip()
+
+
+@pytest.mark.parametrize("raw", [None, "", "   "])
+def test_normalize_salary_absent_returns_a_combinar(raw):
+    out = normalize_salary_text(raw)
+    assert out.canonical == "A combinar"
+    assert out.needs_review is False
+    assert out.ambiguous is False
+    assert out.reason is None
+
+
+@pytest.mark.parametrize("raw", ["R$ 0", "R$ 0,00", "-100", "R$ 3.000 a R$ 2.000", "asdfgh"])
+def test_normalize_salary_implausible_not_silently_confirmed(raw):
+    out = normalize_salary_text(raw)
+    assert out.needs_review is True
+    assert out.reason is not None
+    # must not silently confirm a plausible positive salary
+    assert out.canonical == "A combinar" or out.ambiguous is True
+    # never confirm zero/negative as clean value
+    assert out.canonical != "R$ 0,00"
+
+
+def test_validate_contact_email_accepts_and_rejects():
+    assert validate_contact_email("rh@empresa.com") == "rh@empresa.com"
+    assert validate_contact_email("  rh@empresa.com  ") == "rh@empresa.com"
+    assert validate_contact_email("rh@empresa") is None
+    assert validate_contact_email("@") is None
+    assert validate_contact_email("a b@c.com") is None
+    assert validate_contact_email("") is None
+    assert validate_contact_email(None) is None
