@@ -15,7 +15,7 @@ Requirements for milestone v1.7: Chatbot Revisão e Melhoria. Each maps to roadm
 
 #### ADM-AI-02 — Extração de múltiplas vagas
 
-- [ ] **ADM-AI-02**: Chatbot identifica quando texto contém uma vaga, múltiplas vagas independentes, anúncio de empresa com diversos cargos, mesma vaga em diferentes cidades, informações complementares de vaga anterior, mensagens que não são vagas, anúncios duplicados, ou conteúdo incompleto/ambíguo; cada vaga independente gera registro estruturado; informações compartilhadas associadas somente quando relação está clara no texto original; nunca mistura informações de vagas diferentes.
+- [x] **ADM-AI-02**: Chatbot identifica quando texto contém uma vaga, múltiplas vagas independentes, anúncio de empresa com diversos cargos, mesma vaga em diferentes cidades, informações complementares de vaga anterior, mensagens que não são vagas, anúncios duplicados, ou conteúdo incompleto/ambíguo; cada vaga independente gera registro estruturado; informações compartilhadas associadas somente quando relação está clara no texto original; nunca mistura informações de vagas diferentes.
 
 #### ADM-AI-03 — Pré-processamento de mensagens
 
@@ -152,7 +152,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | ADM-AI-01 | Phase 1 | Pending |
-| ADM-AI-02 | Phase 1 | Pending |
+| ADM-AI-02 | Phase 1 | Complete |
 | ... (continua para todas as requirements) | ... | ... |
 
 **Coverage:**
