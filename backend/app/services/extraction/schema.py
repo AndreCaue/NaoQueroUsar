@@ -93,3 +93,5 @@ class JobCandidate(ExtractedJobRaw):
 
     source_snippet: str
     raw_city: str
+    # Original salary evidence preserved when normalization changes value (D-04, Phase 40).
+    salary_original: str | None = None
