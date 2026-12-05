@@ -34,7 +34,7 @@ from app.crud.jobs import apply_complement_merge, bulk_create_pending
 from app.db.session import async_session_factory
 from app.models.extraction_job import ExtractionBatchStatus, ExtractionJobStatus
 from app.services.extraction.client import ExtractionAPIError
-from app.services.extraction.extractor import extract_single_batch, _merge_complement_candidate
+from app.services.extraction.extractor import extract_single_batch, _merge_complement_candidate, CandidateOutcome
 from app.services.extraction.schema import JobCandidate
 from app.services.social.draft_prefill import ensure_social_drafts
 
