@@ -339,17 +339,13 @@ def validate_contact_email(value: str | None) -> str | None:
 
 **If any of A1/A3/A4 are wrong:** adjust in plan with no scope expansion (still salary-only, no public contract change).
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Where exactly to persist D-04 salary original (no migration)?**
-   - What we know: must be in extraction/provenance metadata, not public contract; `last_candidate_context` JSON exists per batch. [VERIFIED: model + D-04]
-   - What's unclear: whether product expects per-row provenance beyond last batch candidate context.
-   - Recommendation: store `salary_original` on internal candidate + include in `last_candidate_context` JSON on ok batch and in merge context; also include original in needs_review reason text when normalized/ambiguous (e.g., "salário ambíguo ... (original: 'até 2 mil')") so admin sees it without schema change. This satisfies D-04/D-16 conservatively.
+   - RESOLVED: Store `salary_original` on the internal extraction candidate (`JobCandidate.salary_original`) and include it in extraction-job `last_candidate_context` JSON (and merge context where applicable). No DB migration, no public/admin schema field. Also include original in aggregated needs_review reason text when normalized/ambiguous (e.g., "sal?rio amb?guo ... (original: 'at? 2 mil')") so the admin sees it without contract change. Satisfies D-04/D-16 conservatively.
 
 2. **How to represent "normalized but ambiguous" in text (D-01/D-02)?**
-   - What we know: canonical text only; ambiguous => needs_review. [VERIFIED: D-01/D-02]
-   - What's unclear: exact canonical for open ranges.
-   - Recommendation: use explicit canonical forms: "Até R$ 2.000,00", "A partir de R$ 1.800,00", "R$ 2.000,00 + comissão (ambíguo)"/or keep "R$ 2.000,00 + comissão" plus reason; always mark needs_review with explicit reason. (Planner to pick one consistent format.)
+   - RESOLVED: Use conservative canonical text forms only (no numeric/structured salary fields): keep/normalize to readable BRL text such as `"A combinar"`, `"R$ 2.000,00"`, `"R$ 2.000,00 a R$ 3.000,00"`, `"A partir de R$ 1.800,00"`, `"At? R$ 2.000,00"`, or `"R$ 2.000,00 + comiss?o"` depending on grounded evidence. Any ambiguous/open-ended/composite case is best-effort normalized AND marked `needs_review` with an explicit pt-BR reason that includes the original when useful. Never persist ambiguous salary as silently confirmed.
 
 ## Environment Availability
 
