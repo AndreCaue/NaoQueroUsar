@@ -51,6 +51,7 @@ from app.services.extraction.client import (
 from app.services.extraction.grounding import is_grounded, normalize_for_grounding
 from app.services.extraction.phones import normalize_phone
 from app.services.extraction.schema import ExtractedJobRaw, JobCandidate
+from app.services.extraction.semantic import normalize_salary_text, validate_contact_email
 
 # --- City contract (D-09/D-10/D-11/D-15) ------------------------------------
 
@@ -369,14 +370,17 @@ def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None,
     if contact_email and not is_grounded(contact_email, haystack):
         contact_email = None  # ungrounded contact is cleared (T-02-05)
     if contact_email is not None and len(contact_email) > EMAIL_MAX:
-        # WR-01: never persist a truncated address — it would be unusable.
+        # WR-01: never persist a truncated address �?" it would be unusable.
         contact_email = None
+    if contact_email is not None and validate_contact_email(contact_email) is None:
+        contact_email = None
+        needs_review_reasons.append("contato de e-mail inválido; valor ignorado")
 
     contact_phone = normalize_phone(row.contact_phone)
     if contact_phone is not None:
         raw_digits = _digits(row.contact_phone)
-        # WR-03: the LLM often canonicalizes to +55…, while the source only
-        # carries the national number — ground the national portion too.
+        # WR-03: the LLM often canonicalizes to +55�?�, while the source only
+        # carries the national number �?" ground the national portion too.
         national = (
             contact_phone[3:] if contact_phone.startswith("+55") else contact_phone
         )
@@ -396,7 +400,6 @@ def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None,
         "company": row.company,
         "activities": row.activities,
         "requirements": row.requirements,
-        "salary": row.salary,
         "benefits": row.benefits,
     }
     for name, value in minor.items():
@@ -410,12 +413,32 @@ def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None,
     # WR-01: cap the width-limited minor columns (activities/requirements are
     # Text columns and need no clipping).
     minor["company"] = _clip(minor["company"], COMPANY_MAX, "company", needs_review_reasons)
-    minor["salary"] = _clip(minor["salary"], SALARY_MAX, "salary", needs_review_reasons)
     minor["benefits"] = _clip(
         minor["benefits"], BENEFITS_MAX, "benefits", needs_review_reasons
     )
-    salary_value = minor["salary"]
-    minor["salary"] = salary_value.strip() if salary_value and salary_value.strip() else "A combinar"
+
+    # Salary (D-07 grounding first, then normalization D-01..D-04/D-10)
+    salary_original: str | None = None
+    raw_salary = row.salary
+    if raw_salary is None or not str(raw_salary).strip():
+        minor["salary"] = "A combinar"
+        salary_original = None
+    elif not is_grounded(raw_salary, haystack):
+        minor["salary"] = "A combinar"
+        salary_original = None
+        needs_review_reasons.append("campo 'salary' não confere com o texto-fonte")
+    else:
+        clipped_salary = _clip(str(raw_salary), SALARY_MAX, "salary", needs_review_reasons)
+        assessment = normalize_salary_text(clipped_salary)
+        minor["salary"] = assessment.canonical
+        if assessment.changed or assessment.ambiguous:
+            salary_original = assessment.original
+        elif assessment.original and assessment.original != assessment.canonical:
+            salary_original = assessment.original
+        else:
+            salary_original = None
+        if assessment.needs_review and assessment.reason:
+            needs_review_reasons.append(assessment.reason)
 
     # City grounding (D-06): try the RAW form first, then the MAPPED canonical
     # ("SP" in the source ~ "São Paulo"; "São Paulo" in the source ~ mapped
@@ -438,6 +461,7 @@ def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None,
         contact_phone=contact_phone,
         source_snippet=snippet,
         raw_city=raw_city,
+        salary_original=salary_original,
     )
 
     # WR-01/D-05/D-12: blank city is missing; remote-like or out-of-whitelist
@@ -740,6 +764,10 @@ async def extract_single_batch(
                 "As vagas ate o limite foram mantidas e o texto original foi preservado. "
                 "Divida o texto restante em uma nova extracao ou ajuste EXTRACT_MAX_JOBS."
             )
+
+        NO_VALID_JOBS_WARNING = "Nenhuma vaga válida identificada neste lote. Confira os motivos dos descartes e o texto original."
+        if len(kept) == 0 and (batch_text and batch_text.strip()) and not warning_message:
+            warning_message = NO_VALID_JOBS_WARNING
 
         truncated = any(reason == "length" for reason in finish_reasons)
         return ExtractionResult(
