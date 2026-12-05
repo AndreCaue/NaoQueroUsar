@@ -4,14 +4,14 @@ milestone: v1.7
 milestone_name: Chatbot Revisão e Melhoria
 status: executing
 stopped_at: Phase 39 context gathered
-last_updated: "2026-12-04T19:16:19.409Z"
-last_activity: 2026-12-04 -- Phase 39 execution started
+last_updated: "2026-12-05T01:19:52.320Z"
+last_activity: 2026-12-05 -- Phase 39 planning complete
 progress:
   total_phases: 2
   completed_phases: 1
-  total_plans: 6
-  completed_plans: 1
-  percent: 17
+  total_plans: 9
+  completed_plans: 8
+  percent: 50
 ---
 
 # Project State
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-12-03)
 ## Current Position
 
 Phase: 39 (administrative-extraction-engine) — EXECUTING
-Plan: 1 of 5
-Status: Executing Phase 39
-Last activity: 2026-12-04 -- Phase 39 execution started
+Plan: 1 of 7
+Status: Ready to execute
+Last activity: 2026-12-05 -- Phase 39 planning complete
 
 ## Performance Metrics
 
@@ -78,6 +78,7 @@ Recent decisions affecting current work:
 - v1.5 roadmap: 4 phases (29-32), coarse granularity, continuing numbering from v1.4. All 17 v1.5 requirements mapped (META/IMAG/REVW/PUBL/HARD).
 - Research SUMMARY.md suggested 4 phases; adopted with same dependency chain and explicit discuss-phase decision callouts.
 - Instagram publish must remain independent from Facebook (no regression, no coupling). Site-first/best-effort social patterns from v1.2 remain relevant.
+- [Phase 39 gap-closure planning] Decision-coverage gate flagged D-02/04/05/08/09/10/11/12/13 as uncovered, but this was a --gaps addendum (39-08) and those decisions are already covered by existing plans 39-01..39-07. User chose to proceed anyway (override recorded).
 - Open decisions (resolve in discuss-phase/plan-time, not silently assumed): image origin (logo/card gerado/upload), card format/storage/serving, image generation strategy, token renewal/alert strategy.
 - Meta permission/App Review/Advanced Access assumptions must be confirmed before live rollout; keep Graph API version config-driven.
 - Ambiguous IG publish outcomes must never trigger blind auto-retry; rate-limit handling must avoid retry storms and treat `content_publishing_limit` as runtime authority.
