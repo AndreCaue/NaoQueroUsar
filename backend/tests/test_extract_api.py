@@ -305,3 +305,50 @@ async def test_status_does_not_resume_when_active_lease_exists(client, admin_pas
     )
     assert resp.status_code == 200
     assert len(captured) == 0
+
+
+@pytest.mark.asyncio
+async def test_get_status_exposes_zero_valid_batch_warning_and_discarded_reason(client, admin_password, db_session):
+    token = await _get_admin_token(client, admin_password)
+    job = await create_extraction_job_with_batches(
+        db_session,
+        original_text="origem sem vaga valida",
+        normalized_text="l1",
+        batch_texts=["l1"],
+        max_jobs=10,
+    )
+    warning = "Nenhuma vaga válida identificada neste lote. Confira os motivos dos descartes e o texto original."
+    job.status = ExtractionJobStatus.completed
+    job.saved_pending = 0
+    job.saved_needs_review = 0
+    job.discarded_count = 1
+    job.warning_message = warning
+    job.finished_at = datetime.now(timezone.utc)
+
+    batches = await list_extraction_batches(db_session, job.id)
+    batch = batches[0]
+    batch.status = ExtractionBatchStatus.ok
+    batch.saved_pending = 0
+    batch.saved_needs_review = 0
+    batch.discarded_count = 1
+    batch.warning_message = warning
+    batch.finished_at = datetime.now(timezone.utc)
+
+    await replace_batch_discarded_items(
+        db_session,
+        job_id=job.id,
+        batch_id=batch.id,
+        batch_index=batch.batch_index,
+        items=[{"reason": "sem contato válido", "snippet": "trecho sem contato"}],
+    )
+    await db_session.commit()
+
+    resp = await client.get(
+        f"/api/v1/admin/extractions/{job.id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["warning_message"] and "Nenhuma vaga válida identificada neste lote" in body["warning_message"]
+    assert body["discarded_items"][0]["reason"] == "sem contato válido"
+    assert body["batches"][0]["warning_message"] and "Nenhuma vaga válida identificada neste lote" in body["batches"][0]["warning_message"]
