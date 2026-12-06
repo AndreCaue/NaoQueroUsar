@@ -62,7 +62,7 @@
 - [x] Phase 39: Administrative Extraction Engine — LLM character limit removal, multi-extraction, message preprocessing (8/8 plans) — completed 2026-12-05
 - [x] Phase 40: Structured Outputs and No-Hallucination Policy — JSON Schema, semantic validation, salary normalization (3/3 plans) — completed 2026-12-05
 - [x] Phase 41: Admin Experience and Duplicate Detection — duplicate identification, editable review workflow (4/4 plans) — completed 2026-12-06 (UAT 3/3; verification reconciled)
-- [ ] Phase 42: User Conversational Search Fundamental — NL intent, DB search, basic ranking (0/TBD plans, not started)
+- [x] Phase 42: User Conversational Search Fundamental — NL intent, DB search, basic ranking (0/TBD plans, not started) (completed 2026-12-06)
 - [ ] Phase 43: Search Enhancement, Memory & No-Results — hybrid search, conversational memory, absence handling (0/TBD plans, not started)
 - [x] Phase 44: ADM-AI-04 Structured Attribute Ownership & Schema Evaluation — gap closure for orphaned ADM-AI-04 (1/1 plans) — completed 2026-12-06
 
@@ -95,7 +95,7 @@
 | 39. Administrative Extraction Engine | v1.7 | 8/8 | Complete | 2026-12-05 |
 | 40. Structured Outputs and No-Hallucination Policy | v1.7 | 3/3 | Complete | 2026-12-05 |
 | 41. Admin Experience and Duplicate Detection | v1.7 | 4/4 | Complete | 2026-12-06 |
-| 42. User Conversational Search Fundamental | v1.7 | 0/TBD | Pending | — |
+| 42. User Conversational Search Fundamental | v1.7 | 4/4 | Complete    | 2026-12-06 |
 | 43. Search Enhancement, Memory & No-Results | v1.7 | 0/TBD | Pending | — |
 | 44. ADM-AI-04 Structured Attribute Ownership & Schema Evaluation | v1.7 | 1/1 | Complete    | 2026-12-06 |
 | Phase 37 P02 | 10min | 2 tasks | 1 files |
