@@ -61,7 +61,7 @@
 
 - [x] Phase 39: Administrative Extraction Engine — LLM character limit removal, multi-extraction, message preprocessing (5/5 plans)
 - [x] Phase 40: Structured Outputs and No-Hallucination Policy — JSON Schema, semantic validation, salary normalization (3/3 plans)
-- [x] Phase 41: Admin Experience and Duplicate Detection — admin back button, duplicate identification, editable workflow (4/4 plans)
+- [x] Phase 41: Admin Experience and Duplicate Detection — duplicate identification, editable review workflow (4/4 plans)
 - [x] Phase 42: User Conversational Search Fundamental — NL intent, DB search, basic ranking (4/4 plans)
 - [x] Phase 43: Search Enhancement, Memory & No-Results — hybrid search, conversational memory, absence handling (4/4 plans)
 
@@ -93,7 +93,7 @@
 | 38. CITY-02 Cleanup Evidence & Operational Closure | v1.6 | 2/2 | Complete | 2026-12-03 |
 | 39. Administrative Extraction Engine | v1.7 | 8/8 | Complete   | 2026-12-05 |
 | 40. Structured Outputs and No-Hallucination Policy | v1.7 | 3/3 | Complete    | 2026-12-05 |
-| 41. Admin Experience and Duplicate Detection | v1.7 | 4/4 | Pending | — |
+| 41. Admin Experience and Duplicate Detection | v1.7 | 4/4 | In Progress | — |
 | 42. User Conversational Search Fundamental | v1.7 | 4/4 | Pending | — |
 | 43. Search Enhancement, Memory & No-Results | v1.7 | 4/4 | Pending | — |
 | Phase 37 P02 | 10min | 2 tasks | 1 files |
