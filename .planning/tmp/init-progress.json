@@ -1,0 +1,63 @@
+﻿{
+  "executor_model": "",
+  "planner_model": "",
+  "commit_docs": true,
+  "milestone_version": "v1.7",
+  "milestone_name": "Chatbot Revis├úo e Melhoria",
+  "phases": [
+    {
+      "number": "01",
+      "name": "phase-01",
+      "directory": ".planning/phases/01-phase-01",
+      "status": "complete",
+      "plan_count": 1,
+      "summary_count": 1,
+      "has_research": true
+    },
+    {
+      "number": "39",
+      "name": "administrative-extraction-engine",
+      "directory": ".planning/phases/39-administrative-extraction-engine",
+      "status": "complete",
+      "plan_count": 8,
+      "summary_count": 8,
+      "has_research": true
+    },
+    {
+      "number": "40",
+      "name": "structured-outputs-and-no-hallucination-policy",
+      "directory": ".planning/phases/40-structured-outputs-and-no-hallucination-policy",
+      "status": "complete",
+      "plan_count": 3,
+      "summary_count": 3,
+      "has_research": true
+    },
+    {
+      "number": "41",
+      "name": "admin-experience-and-duplicate-detection",
+      "directory": ".planning/phases/41-admin-experience-and-duplicate-detection",
+      "status": "complete",
+      "plan_count": 4,
+      "summary_count": 4,
+      "has_research": true
+    }
+  ],
+  "phase_count": 4,
+  "completed_count": 4,
+  "in_progress_count": 0,
+  "current_phase": null,
+  "next_phase": null,
+  "paused_at": null,
+  "has_work_in_progress": false,
+  "project_exists": true,
+  "roadmap_exists": true,
+  "state_exists": true,
+  "state_path": ".planning/STATE.md",
+  "roadmap_path": ".planning/ROADMAP.md",
+  "project_path": ".planning/PROJECT.md",
+  "config_path": ".planning/config.json",
+  "project_root": "C:\\Users\\AndreC\\Desktop\\Teste\\NaoQueroUsar",
+  "agents_installed": true,
+  "missing_agents": [],
+  "project_title": "EmpregaNoix"
+}

@@ -1,0 +1,99 @@
+﻿{
+  "results": [
+    {
+      "phase": "01",
+      "phase_dir": "01-phase-01",
+      "file": "01-VERIFICATION.md",
+      "file_path": ".planning/phases/01-phase-01/01-VERIFICATION.md",
+      "type": "verification",
+      "status": "human_needed",
+      "items": [
+        {
+          "test": 1,
+          "name": "Run frontend and confirm dark-mode visual foundation",
+          "result": "human_needed",
+          "category": "human_uat",
+          "expected": "App loads with dark background (#0f0a1a), purple accents (#8b5cf6/#a78bfa), readable text, and no light-mode flash on initial load.",
+          "why_human": "Visual appearance and perceived contrast cannot be verified reliably by static grep."
+        },
+        {
+          "test": 2,
+          "name": "Connect backend to a real Neon Postgres and run migrations/startup",
+          "result": "human_needed",
+          "category": "human_uat",
+          "expected": "FastAPI boots, SQLAlchemy async engine connects via `postgresql+asyncpg://` pooled URL, and migrations/tables operate against Neon.",
+          "why_human": "Requires real DATABASE_URL/Neon credentials and networked database; not available in static verification."
+        },
+        {
+          "test": 3,
+          "name": "Perform a live Groq extraction with a real GROQ_API_KEY",
+          "result": "human_needed",
+          "category": "human_uat",
+          "expected": "Admin paste/extraction flow returns structured job candidates, handles chunking/throttling, and surfaces validation/needs_review cases without raw unvalidated output.",
+          "why_human": "Requires valid Groq credentials, live API behavior, and model availability/rate limits."
+        },
+        {
+          "test": 4,
+          "name": "Complete Turnstile challenge in browser for reveal and admin login",
+          "result": "human_needed",
+          "category": "human_uat",
+          "expected": "Reveal and login widgets render, token is verified server-side, invalid/missing token blocks action, and valid token allows contact reveal/login.",
+          "why_human": "Cloudflare Turnstile is an external browser challenge; static code cannot prove end-to-end widget behavior."
+        },
+        {
+          "test": 5,
+          "name": "Smoke-test public board UX on mobile and desktop",
+          "result": "human_needed",
+          "category": "human_uat",
+          "expected": "Responsive cards, city filters, job modal/detail, and contact reveal flow work without exposing contact data before verification.",
+          "why_human": "Responsive layout and interactive flow quality require browser/device interaction."
+        }
+      ]
+    },
+    {
+      "phase": "41",
+      "phase_dir": "41-admin-experience-and-duplicate-detection",
+      "file": "41-VERIFICATION.md",
+      "file_path": ".planning/phases/41-admin-experience-and-duplicate-detection/41-VERIFICATION.md",
+      "type": "verification",
+      "status": "human_needed",
+      "items": [
+        {
+          "test": 1,
+          "name": "Run DB-backed duplicate persistence tests on a migrated test DB",
+          "result": "human_needed",
+          "category": "human_uat",
+          "expected": "test_exact_duplicate_evidence_persists_real_jsonb and test_possible_duplicate_evidence_persists_real_jsonb pass; a duplicate-flagged needs_review row persists with review_evidence.duplicate.candidates[0].job_id as string and created_at as ISO string.",
+          "why_human": "Local pytest DB is env-blocked (missing jobs.review_evidence / extraction_jobs.duplicate_flagged_count). Code/tests were inspected and compile/import-safe, but the real JSONB persistence path was not executed in this environment."
+        },
+        {
+          "test": 2,
+          "name": "Trigger a real DB-wide duplicate during extraction save on a migrated environment",
+          "result": "human_needed",
+          "category": "human_uat",
+          "expected": "Batch completes (no batch save failure); candidate is saved as needs_review with review_evidence.duplicate evidence; row is not discarded.",
+          "why_human": "Confirms end-to-end save-time behavior across real DB/session/runner wiring beyond unit/fake-session coverage."
+        },
+        {
+          "test": 3,
+          "name": "Open /admin/review with one duplicate needs_review row and one non-duplicate needs_review row",
+          "result": "human_needed",
+          "category": "human_uat",
+          "expected": "Counters show Pendentes/Precisam revis├úo/Duplicatas sinalizadas/Incompletas; duplicate row shows exact/possible badge and collapsed 'Ver detalhes da duplicata'; non-duplicate needs_review row shows 'Motivo da revis├úo' and 'Campos que precisam revis├úo'; Editar/Aprovar/Excluir still work.",
+          "why_human": "Visual rendering, pt-BR encoding, collapsed-details interaction, and mobile layout require human confirmation."
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total_files": 2,
+    "total_items": 8,
+    "by_category": {
+      "human_uat": 8
+    },
+    "by_phase": {
+      "41": 3,
+      "01": 5
+    }
+  }
+}
