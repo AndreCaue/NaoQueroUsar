@@ -977,3 +977,161 @@ async def test_invalid_schema_batch_failure_preserves_previous_batch(db_session,
     assert job_row.saved_pending == 1
     assert batches[1].error_message and "inválida mesmo após correção" in batches[1].error_message
     assert job_row.status == ExtractionJobStatus.partial
+
+
+@pytest.mark.asyncio
+async def test_db_duplicate_marks_needs_review_with_evidence_not_discarded(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(
+            s, original_text="orig", normalized_text="l1", batch_texts=["l1"], max_jobs=50
+        )
+        await s.commit()
+        job_id = job.id
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        return make_result(
+            kept=[(make_candidate(title="Vaga Dup", contact_email="dup@e.com"), CandidateOutcome.save, [], [])]
+        )
+
+    async def fake_find_duplicate_candidate(session, *, candidate, lookback_days=30, now=None):
+        return {
+            "kind": "duplicate",
+            "duplicate_type": "exact",
+            "score": 1.0,
+            "matched_fields": ["title", "city", "contact_email"],
+            "reason": "Duplicata exata: mesmo t?tulo, mesma cidade e mesmo contato j? existente.",
+            "candidates": [{"job_id": str(uuid.uuid4()), "status": "published", "title": "Vaga Dup", "company": None, "city": "Americana", "created_at": None, "public_url": "/job/x"}],
+        }
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    monkeypatch.setattr(runner_mod, "find_duplicate_candidate", fake_find_duplicate_candidate)
+
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        jobs = list((await s.scalars(select(Job).where(Job.title == "Vaga Dup"))).all())
+        batches = await list_extraction_batches(s, job_id)
+        discarded = await list_extraction_discarded_items(s, job_id)
+        job_row = await get_extraction_job(s, job_id)
+
+    assert len(jobs) == 1
+    saved = jobs[0]
+    assert saved.status == JobStatus.needs_review
+    assert saved.review_evidence is not None
+    assert saved.review_evidence["duplicate"]["duplicate_type"] == "exact"
+    assert any("Duplicata exata" in r for r in saved.review_evidence.get("reasons", []))
+    assert discarded == []
+    assert batches[0].duplicate_flagged_count == 1
+    assert job_row.duplicate_flagged_count == 1
+    assert job_row.saved_needs_review == 1
+    assert job_row.saved_pending == 0
+
+
+@pytest.mark.asyncio
+async def test_non_duplicate_needs_review_persists_reasons_and_missing_fields(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(
+            s, original_text="orig", normalized_text="l1", batch_texts=["l1"], max_jobs=50
+        )
+        await s.commit()
+        job_id = job.id
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        return make_result(
+            kept=[(
+                make_candidate(title="Vaga Remota", city="Remoto", raw_city="Remoto", contact_email="r@e.com"),
+                CandidateOutcome.save_needs_review,
+                ["cidade 'Remoto' fora da cobertura regional atual (cidades suportadas: Americana, Nova Odessa, Santa B?rbara d'Oeste, Sumar?)"],
+                ["city"],
+            )]
+        )
+
+    async def fake_find_duplicate_candidate(session, *, candidate, lookback_days=30, now=None):
+        return None
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    monkeypatch.setattr(runner_mod, "find_duplicate_candidate", fake_find_duplicate_candidate)
+
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        jobs = list((await s.scalars(select(Job).where(Job.title == "Vaga Remota"))).all())
+        batches = await list_extraction_batches(s, job_id)
+        discarded = await list_extraction_discarded_items(s, job_id)
+
+    assert len(jobs) == 1
+    saved = jobs[0]
+    assert saved.status == JobStatus.needs_review
+    assert saved.review_evidence is not None
+    assert saved.review_evidence.get("duplicate") is None
+    assert any("Remoto" in r for r in saved.review_evidence.get("reasons", []))
+    assert "city" in (saved.review_evidence.get("missing_fields") or [])
+    assert discarded == []
+    assert batches[0].duplicate_flagged_count == 0
+
+
+@pytest.mark.asyncio
+async def test_duplicate_and_extractor_needs_review_merge_reasons(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(
+            s, original_text="orig", normalized_text="l1", batch_texts=["l1"], max_jobs=50
+        )
+        await s.commit()
+        job_id = job.id
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        return make_result(
+            kept=[(
+                make_candidate(title="Vaga Ambigua", contact_email="a@e.com"),
+                CandidateOutcome.save_needs_review,
+                ["sal?rio amb?guo; revis?o manual necess?ria"],
+                ["salary"],
+            )]
+        )
+
+    async def fake_find_duplicate_candidate(session, *, candidate, lookback_days=30, now=None):
+        return {
+            "kind": "duplicate",
+            "duplicate_type": "possible",
+            "score": 0.82,
+            "matched_fields": ["contact_email", "city", "title_similar"],
+            "reason": "Poss?vel duplicata: mesmo e-mail, mesma cidade, t?tulo muito parecido.",
+            "candidates": [{"job_id": str(uuid.uuid4()), "status": "pending", "title": "Vaga Ambigua 2", "company": None, "city": "Americana", "created_at": None, "public_url": None}],
+        }
+
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    monkeypatch.setattr(runner_mod, "find_duplicate_candidate", fake_find_duplicate_candidate)
+
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        saved = (await s.scalars(select(Job).where(Job.title == "Vaga Ambigua"))).one()
+
+    reasons = saved.review_evidence.get("reasons", [])
+    assert any("sal?rio amb?guo" in r for r in reasons)
+    assert any("Poss?vel duplicata" in r for r in reasons)
+    # deduped/stable: no exact duplicates
+    assert len(reasons) == len(list(dict.fromkeys(reasons)))
+    assert "salary" in (saved.review_evidence.get("missing_fields") or [])
+    assert saved.review_evidence["duplicate"]["duplicate_type"] == "possible"

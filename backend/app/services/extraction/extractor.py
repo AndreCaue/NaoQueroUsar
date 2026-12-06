@@ -230,13 +230,18 @@ def _merge_complement_candidate(
 
 
 def _dedupe_same_input_candidates(
-    kept: list[tuple[JobCandidate, CandidateOutcome]],
-) -> tuple[list[tuple[JobCandidate, CandidateOutcome]], list[dict]]:
+    kept: list[tuple],
+) -> tuple[list[tuple], list[dict]]:
     """D-15: conservative same-input dedupe; never DB-wide."""
-    deduped: list[tuple[JobCandidate, CandidateOutcome]] = []
+    deduped: list[tuple] = []
     discarded: list[dict] = []
     seen: set[str] = set()
-    for candidate, outcome in kept:
+    for entry in kept:
+        if len(entry) == 4:
+            candidate, outcome, reasons, missing_fields = entry
+        else:
+            candidate, outcome = entry
+            reasons, missing_fields = [], []
         contact_key = _digits(candidate.contact_phone) or (candidate.contact_email or "").strip().lower()
         key = "|".join(
             [
@@ -257,7 +262,7 @@ def _dedupe_same_input_candidates(
             continue
         if key.strip("|"):
             seen.add(key)
-        deduped.append((candidate, outcome))
+        deduped.append((candidate, outcome, list(reasons), list(missing_fields)))
     return deduped, discarded
 
 
@@ -331,13 +336,16 @@ def _clip(
     return text
 
 
-def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None, CandidateOutcome, str | None]:
+def _process_row(
+    row: ExtractedJobRaw, chunk: str
+) -> tuple[JobCandidate | None, CandidateOutcome, str | None, list[str], list[str]]:
     """Ground + classify one LLM row against its source chunk.
 
-    Returns ``(candidate, outcome, discard_reason)``; ``candidate`` is ``None``
-    when the row is discarded (D-05: only title/contact failures discard).
+    Returns ``(candidate, outcome, discard_reason, needs_review_reasons, missing_fields)``;
+    ``candidate`` is ``None`` when the row is discarded (D-05: only title/contact failures discard).
     """
     needs_review_reasons: list[str] = []
+    missing_fields: list[str] = []
     snippet = _snippet_for(row.title, chunk)
     raw_city = (row.city or "").strip()
     # WR-01: cap the city at its column width and treat a blank city as missing.
@@ -349,12 +357,14 @@ def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None,
     # --- grounding: critical fields (title, contacts) -----------------------
     title = (row.title or "").strip()
     if not title:
-        return None, CandidateOutcome.discard, "sem título"
+        return None, CandidateOutcome.discard, "sem título", [], []
     if not is_grounded(title, haystack):
         return (
             None,
             CandidateOutcome.discard,
             "título não encontrado no texto-fonte (possível alucinação)",
+            [],
+            [],
         )
     if len(title) > TITLE_MAX:
         # WR-01: ground the full title first, then cap it at the column width.
@@ -375,6 +385,7 @@ def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None,
     if contact_email is not None and validate_contact_email(contact_email) is None:
         contact_email = None
         needs_review_reasons.append("contato de e-mail inválido; valor ignorado")
+        missing_fields.append("contact_email")
 
     contact_phone = normalize_phone(row.contact_phone)
     if contact_phone is not None:
@@ -393,7 +404,7 @@ def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None,
             contact_phone = None
 
     if contact_email is None and contact_phone is None:
-        return None, CandidateOutcome.discard, "sem contato válido"
+        return None, CandidateOutcome.discard, "sem contato válido", [], []
 
     # --- grounding: minor fields (cleared + needs_review, D-05) -------------
     minor: dict[str, str | None] = {
@@ -427,6 +438,7 @@ def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None,
         minor["salary"] = "A combinar"
         salary_original = None
         needs_review_reasons.append("campo 'salary' não confere com o texto-fonte")
+        missing_fields.append("salary")
     else:
         clipped_salary = _clip(str(raw_salary), SALARY_MAX, "salary", needs_review_reasons)
         assessment = normalize_salary_text(clipped_salary)
@@ -439,6 +451,8 @@ def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None,
             salary_original = None
         if assessment.needs_review and assessment.reason:
             needs_review_reasons.append(assessment.reason)
+            if "salary" not in missing_fields:
+                missing_fields.append("salary")
 
     # City grounding (D-06): try the RAW form first, then the MAPPED canonical
     # ("SP" in the source ~ "São Paulo"; "São Paulo" in the source ~ mapped
@@ -448,6 +462,8 @@ def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None,
         is_grounded(raw_city, haystack) or is_grounded(city, haystack)
     ):
         needs_review_reasons.append("campo 'city' não confere com o texto-fonte")
+        if "city" not in missing_fields:
+            missing_fields.append("city")
 
     candidate = JobCandidate(
         title=title,
@@ -469,20 +485,30 @@ def _process_row(row: ExtractedJobRaw, chunk: str) -> tuple[JobCandidate | None,
     supported_cities_ptbr = "Americana, Nova Odessa, Santa Bárbara d'Oeste, Sumaré"
     if not raw_city:
         needs_review_reasons.append("cidade ausente ou vazia no texto-fonte")
+        if "city" not in missing_fields:
+            missing_fields.append("city")
     elif _is_remote_city_variant(raw_city) or _is_remote_city_variant(city):
         needs_review_reasons.append(
             "cidade 'Remoto' fora da cobertura regional atual "
             f"(cidades suportadas: {supported_cities_ptbr})"
         )
+        if "city" not in missing_fields:
+            missing_fields.append("city")
     elif city not in ALLOWED_CITIES:
         needs_review_reasons.append(
             "cidade fora da whitelist regional "
             f"(cidades suportadas: {supported_cities_ptbr})"
         )
+        if "city" not in missing_fields:
+            missing_fields.append("city")
+
+    # Dedupe missing fields preserving order
+    seen_missing: set[str] = set()
+    missing_fields = [f for f in missing_fields if not (f in seen_missing or seen_missing.add(f))]
 
     if needs_review_reasons:
-        return candidate, CandidateOutcome.save_needs_review, None
-    return candidate, CandidateOutcome.save, None
+        return candidate, CandidateOutcome.save_needs_review, None, needs_review_reasons, missing_fields
+    return candidate, CandidateOutcome.save, None, [], []
 
 
 async def estimate_job_count(
@@ -684,7 +710,7 @@ async def extract_single_batch(
         kept: list[tuple[JobCandidate, CandidateOutcome]] = []
         discarded: list[dict] = []
         for row in rows:
-            candidate, outcome, discard_reason = _process_row(row, batch_text)
+            candidate, outcome, discard_reason, needs_review_reasons, missing_fields = _process_row(row, batch_text)
             if outcome is CandidateOutcome.discard:
                 discarded.append(
                     {
@@ -697,18 +723,18 @@ async def extract_single_batch(
                 assert candidate is not None
                 expanded = _expand_candidates_by_city(candidate)
                 for item in expanded:
-                    kept.append((item, outcome))
+                    kept.append((item, outcome, list(needs_review_reasons), list(missing_fields)))
 
         # D-14 complement handling (conservative).
         merge_previous_applied = False
         marker_present = _is_complement_marker(batch_text)
         if marker_present and len(kept) == 1:
-            only_candidate, only_outcome = kept[0]
+            only_candidate, only_outcome, only_reasons, only_missing = kept[0]
             merged = None
             if previous_candidate is not None:
                 merged = _merge_complement_candidate(previous_candidate, only_candidate, batch_text)
             if merged is not None:
-                kept = [(merged, only_outcome)]
+                kept = [(merged, only_outcome, list(only_reasons), list(only_missing))]
                 merge_previous_applied = True
             elif previous_candidate is None:
                 cand, out, reason = _classify_complement_without_target(only_candidate, batch_text)
@@ -717,7 +743,12 @@ async def extract_single_batch(
                     kept = []
                 else:
                     final_outcome = out if out == CandidateOutcome.save_needs_review else only_outcome
-                    kept = [(cand, final_outcome)]
+                    reasons2 = list(only_reasons)
+                    missing2 = list(only_missing)
+                    if final_outcome == CandidateOutcome.save_needs_review and reason:
+                        if reason not in reasons2:
+                            reasons2.append(reason)
+                    kept = [(cand, final_outcome, reasons2, missing2)]
 
         # D-15 same-input dedupe
         kept, dedupe_discarded = _dedupe_same_input_candidates(kept)

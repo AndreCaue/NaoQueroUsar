@@ -33,12 +33,34 @@ from app.crud.extraction_jobs import (
 from app.crud.jobs import apply_complement_merge, bulk_create_pending
 from app.db.session import async_session_factory
 from app.models.extraction_job import ExtractionBatchStatus, ExtractionJobStatus
+from app.services.duplicate_detection import find_duplicate_candidate
 from app.services.extraction.client import ExtractionAPIError
 from app.services.extraction.extractor import extract_single_batch, _merge_complement_candidate, CandidateOutcome
 from app.services.extraction.schema import JobCandidate
 from app.services.social.draft_prefill import ensure_social_drafts
 
 logger = logging.getLogger(__name__)
+
+
+def _kept_parts(entry):
+    """Unpack kept entry: (candidate, outcome, reasons, missing_fields) or legacy 2-tuple."""
+    if len(entry) == 4:
+        cand, outcome, reasons, missing_fields = entry
+        return cand, outcome, list(reasons or []), list(missing_fields or [])
+    cand, outcome = entry
+    return cand, outcome, [], []
+
+
+def _dedupe_strings(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for v in values:
+        s = str(v).strip()
+        if not s or s in seen:
+            continue
+        seen.add(s)
+        out.append(s)
+    return out
 
 CAP_WARNING = (
     "Limite de {max_jobs} vagas por extração atingido. "
@@ -292,8 +314,47 @@ async def run_extraction_job(
                 continue
 
             # Build rows for persistence (same contract as /admin/extract)
+            from app.models.job import JobStatus
+
+            kept_entries: list[tuple[Any, Any, list[str], list[str]]] = [
+                _kept_parts(entry) for entry in result.kept
+            ]
+
+            merge_target_job_id = previous_job_id
+            merge_apply = (
+                bool(getattr(result, "merge_previous_applied", False))
+                and merge_target_job_id is not None
+                and len(kept_entries) == 1
+            )
+            merge_missing_target = (
+                bool(getattr(result, "merge_previous_applied", False))
+                and merge_target_job_id is None
+                and len(kept_entries) == 1
+            )
+
+            # Safety net: never insert rows beyond remaining capacity (non-merge path only).
+            batch_cap_reached = bool(result.cap_reached) or ((not merge_apply) and len(kept_entries) > remaining)
+            batch_warning = result.warning_message or (cap_warning if batch_cap_reached else None)
+            if not merge_apply and len(kept_entries) > remaining:
+                kept_entries = kept_entries[:remaining]
+                batch_cap_reached = True
+                batch_warning = cap_warning
+
+            if merge_missing_target:
+                # D-14 safe fallback: no target id => do not create a duplicate merged save row.
+                # Force manual linkage as needs_review.
+                if kept_entries:
+                    cand, _outcome, reasons, missing_fields = kept_entries[0]
+                    reason = "Complemento detectado, mas o alvo anterior n?o foi localizado com seguran?a; revisar manualmente."
+                    reasons = _dedupe_strings([*reasons, reason])
+                    missing_fields = _dedupe_strings(missing_fields)
+                    kept_entries = [(cand, CandidateOutcome.save_needs_review, reasons, missing_fields)]
+                batch_warning = batch_warning or (
+                    "Complemento detectado, mas o alvo anterior nao foi localizado com seguranca; revisar manualmente."
+                )
+
             rows: list[dict[str, Any]] = []
-            for candidate, _outcome in result.kept:
+            for candidate, outcome, reasons, missing_fields in kept_entries:
                 salary_value = candidate.salary
                 normalized_salary = (
                     salary_value.strip() if salary_value and str(salary_value).strip() else "A combinar"
@@ -309,50 +370,15 @@ async def run_extraction_job(
                         "city": candidate.city,
                         "contact_email": candidate.contact_email,
                         "contact_phone": candidate.contact_phone,
-                        "status": _outcome.value if hasattr(_outcome, "value") else str(_outcome),
+                        "status": JobStatus.pending if str(getattr(outcome, "value", outcome)) == "save" else JobStatus.needs_review,
                         "source_snippet": candidate.source_snippet,
+                        "_needs_review_reasons": _dedupe_strings(reasons),
+                        "_missing_fields": _dedupe_strings(missing_fields),
                     }
                 )
 
-            # map outcome to JobStatus enum values expected by bulk_create_pending
-            from app.models.job import JobStatus
-            mapped_rows: list[dict[str, Any]] = []
-            for (candidate, outcome), row in zip(result.kept, rows):
-                status = JobStatus.pending if str(getattr(outcome, "value", outcome)) == "save" else JobStatus.needs_review
-                row = dict(row)
-                row["status"] = status
-                mapped_rows.append(row)
-            rows = mapped_rows
-
-            merge_target_job_id = previous_job_id
-            merge_apply = (
-                bool(getattr(result, "merge_previous_applied", False))
-                and merge_target_job_id is not None
-                and len(result.kept) == 1
-            )
-            merge_missing_target = (
-                bool(getattr(result, "merge_previous_applied", False))
-                and merge_target_job_id is None
-                and len(result.kept) == 1
-            )
-
-            # Safety net: never insert rows beyond remaining capacity (non-merge path only).
-            batch_cap_reached = bool(result.cap_reached) or ((not merge_apply) and len(rows) > remaining)
-            batch_warning = result.warning_message or (cap_warning if batch_cap_reached else None)
-            if not merge_apply and len(rows) > remaining:
-                rows = rows[:remaining]
-                batch_cap_reached = True
-                batch_warning = cap_warning
-
-            if merge_missing_target:
-                # D-14 safe fallback: no target id => do not create a duplicate merged save row.
-                # Force manual linkage as needs_review.
-                if rows:
-                    rows = [dict(rows[0], status=JobStatus.needs_review)]
-                    result.kept = [(result.kept[0][0], CandidateOutcome.save_needs_review)]
-                batch_warning = batch_warning or (
-                    "Complemento detectado, mas o alvo anterior nao foi localizado com seguranca; revisar manualmente."
-                )
+            # Keep result.kept aligned with possibly-trimmed/forced entries for downstream logic.
+            result.kept = [(c, o, list(r), list(m)) for c, o, r, m in kept_entries]
 
             created_ids: list[UUID] = []
             try:
@@ -361,10 +387,78 @@ async def run_extraction_job(
                         created_jobs = []
                         updated_merge_job = None
                         merged_candidate = None
-                        kept_for_persistence = result.kept
+                        duplicate_flagged_count = 0
+                        kept_for_persistence = list(result.kept)
+
+                        # DB-wide duplicate detection (D-01/D-03/D-04/D-08) for rows that will be inserted.
+                        # Merge-apply updates an existing target row (no new duplicate row), so skip detection.
+                        if not merge_apply and rows:
+                            for row, (candidate, outcome, reasons, missing_fields) in zip(rows, kept_entries):
+                                duplicate_evidence = await find_duplicate_candidate(
+                                    session,
+                                    candidate=candidate,
+                                    lookback_days=settings.DUPLICATE_LOOKBACK_DAYS,
+                                )
+                                reasons = _dedupe_strings(reasons)
+                                missing_fields = _dedupe_strings(missing_fields)
+                                if duplicate_evidence is not None:
+                                    duplicate_flagged_count += 1
+                                    if str(duplicate_evidence.get("reason") or "").strip():
+                                        reasons = _dedupe_strings([*reasons, str(duplicate_evidence["reason"])])
+                                    row["status"] = JobStatus.needs_review
+                                    row["review_evidence"] = {
+                                        "reasons": reasons,
+                                        "missing_fields": missing_fields,
+                                        "duplicate": duplicate_evidence,
+                                    }
+                                elif row["status"] == JobStatus.needs_review:
+                                    row["review_evidence"] = {
+                                        "reasons": reasons,
+                                        "missing_fields": missing_fields,
+                                        "duplicate": None,
+                                    }
+                                else:
+                                    row["review_evidence"] = None
+                                # keep kept entries aligned with final status for counters/context
+                                final_outcome = CandidateOutcome.save if row["status"] == JobStatus.pending else CandidateOutcome.save_needs_review
+                                # update local tuple
+                                idx = rows.index(row)
+                                kept_entries[idx] = (candidate, final_outcome, reasons, missing_fields)
+                        elif not merge_apply:
+                            # no rows (shouldn't happen) - nothing to do
+                            pass
+
+                        # merge_missing_target fallback row already marked needs_review; ensure evidence exists
+                        if merge_missing_target and rows:
+                            row0 = rows[0]
+                            if row0.get("review_evidence") is None:
+                                reasons0 = _dedupe_strings(row0.get("_needs_review_reasons", []))
+                                missing0 = _dedupe_strings(row0.get("_missing_fields", []))
+                                row0["status"] = JobStatus.needs_review
+                                row0["review_evidence"] = {
+                                    "reasons": reasons0,
+                                    "missing_fields": missing0,
+                                    "duplicate": None,
+                                }
+                                cand0, _o0, _r0, _m0 = kept_entries[0]
+                                kept_entries[0] = (cand0, CandidateOutcome.save_needs_review, reasons0, missing0)
+                            else:
+                                # keep duplicate evidence; just ensure forced needs_review + reasons/missing preserved
+                                row0["status"] = JobStatus.needs_review
+                                kept_entries[0] = (
+                                    kept_entries[0][0],
+                                    CandidateOutcome.save_needs_review,
+                                    _dedupe_strings(kept_entries[0][2]),
+                                    _dedupe_strings(kept_entries[0][3]),
+                                )
+
+                        # clean internal helper fields before persistence
+                        for row in rows:
+                            row.pop("_needs_review_reasons", None)
+                            row.pop("_missing_fields", None)
 
                         if merge_apply:
-                            merged_candidate = result.kept[0][0]
+                            merged_candidate = kept_entries[0][0]
                             # Defensive: extractor normally returns already-merged candidate; if not, merge conservatively.
                             if previous_candidate is not None:
                                 updates: dict[str, Any] = {}
@@ -412,18 +506,23 @@ async def run_extraction_job(
                                     "contact_phone": merged_candidate.contact_phone,
                                     "status": JobStatus.needs_review,
                                     "source_snippet": merged_candidate.source_snippet,
+                                    "review_evidence": {
+                                        "reasons": _dedupe_strings([*kept_entries[0][2], "Complemento detectado, mas o alvo anterior n?o foi localizado com seguran?a; revisar manualmente."]),
+                                        "missing_fields": _dedupe_strings(kept_entries[0][3]),
+                                        "duplicate": None,
+                                    },
                                 }
                                 created_jobs = await bulk_create_pending(session, [fallback_row])
                                 created_ids = [j.id for j in created_jobs]
-                                kept_for_persistence = [(merged_candidate, CandidateOutcome.save_needs_review)]
+                                kept_for_persistence = [(merged_candidate, CandidateOutcome.save_needs_review, _dedupe_strings(fallback_row["review_evidence"]["reasons"]), _dedupe_strings(fallback_row["review_evidence"]["missing_fields"]))]
                             else:
                                 created_ids = []
-                                kept_for_persistence = [(merged_candidate, result.kept[0][1])]
+                                kept_for_persistence = [(merged_candidate, kept_entries[0][1], kept_entries[0][2], kept_entries[0][3])]
                         else:
                             if rows:
                                 created_jobs = await bulk_create_pending(session, rows)
                             created_ids = [j.id for j in created_jobs]
-                            kept_for_persistence = result.kept[: len(created_ids)] if len(created_ids) < len(result.kept) else result.kept
+                            kept_for_persistence = kept_entries[: len(created_ids)] if len(created_ids) < len(kept_entries) else kept_entries
 
                         # D-15/D-16 discarded traceability persisted per batch
                         await replace_batch_discarded_items(
@@ -434,6 +533,12 @@ async def run_extraction_job(
                             items=result.discarded,
                         )
 
+                        def _kp_outcome(entry):
+                            return _kept_parts(entry)[1]
+
+                        def _kp_candidate(entry):
+                            return _kept_parts(entry)[0]
+
                         if merge_apply and updated_merge_job is not None:
                             last_candidate_context = {
                                 **_candidate_to_context(merged_candidate),
@@ -443,22 +548,22 @@ async def run_extraction_job(
                             saved_needs_review = 0
                         elif merge_apply and updated_merge_job is None:
                             last_candidate_context = (
-                                {**_candidate_to_context(kept_for_persistence[-1][0]), "job_id": str(created_ids[-1])}
+                                {**_candidate_to_context(_kp_candidate(kept_for_persistence[-1])), "job_id": str(created_ids[-1])}
                                 if kept_for_persistence and created_ids
                                 else None
                             )
-                            saved_pending = sum(1 for _c, o in kept_for_persistence if str(getattr(o, "value", o)) == "save")
-                            saved_needs_review = sum(1 for _c, o in kept_for_persistence if str(getattr(o, "value", o)) == "save_needs_review")
+                            saved_pending = sum(1 for e in kept_for_persistence if str(getattr(_kp_outcome(e), "value", _kp_outcome(e))) == "save")
+                            saved_needs_review = sum(1 for e in kept_for_persistence if str(getattr(_kp_outcome(e), "value", _kp_outcome(e))) == "save_needs_review")
                         else:
                             last_candidate_context = (
-                                {**_candidate_to_context(kept_for_persistence[-1][0]), "job_id": str(created_ids[-1])}
+                                {**_candidate_to_context(_kp_candidate(kept_for_persistence[-1])), "job_id": str(created_ids[-1])}
                                 if kept_for_persistence and created_ids
                                 else (
-                                    _candidate_to_context(kept_for_persistence[-1][0]) if kept_for_persistence else None
+                                    _candidate_to_context(_kp_candidate(kept_for_persistence[-1])) if kept_for_persistence else None
                                 )
                             )
-                            saved_pending = sum(1 for _c, o in kept_for_persistence if str(getattr(o, "value", o)) == "save")
-                            saved_needs_review = sum(1 for _c, o in kept_for_persistence if str(getattr(o, "value", o)) == "save_needs_review")
+                            saved_pending = sum(1 for e in kept_for_persistence if str(getattr(_kp_outcome(e), "value", _kp_outcome(e))) == "save")
+                            saved_needs_review = sum(1 for e in kept_for_persistence if str(getattr(_kp_outcome(e), "value", _kp_outcome(e))) == "save_needs_review")
 
                         # D-15: zero-valid batch stays OK but must surface actionable pt-BR alert.
                         if len(kept_for_persistence) == 0 and result.warning_message and not batch_warning:
@@ -471,6 +576,7 @@ async def run_extraction_job(
                             saved_pending=saved_pending,
                             saved_needs_review=saved_needs_review,
                             discarded_count=len(result.discarded),
+                            duplicate_flagged_count=duplicate_flagged_count,
                             extracted_count=result.extracted_count,
                             detected_count=result.detected_count,
                             truncated=result.truncated,
