@@ -327,27 +327,24 @@ async def list_jobs(...):
 **Deprecated/outdated:**
 - Treating "duplicate" as only in-memory same-input discard: incomplete for ADM-AI-08 DB-wide requirement.
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Where to persist duplicate evidence with minimal risk?**
-   - What we know: `Job` has no reason/evidence field; D-14 wants reasons visible; D-04 needs IDs/type/matched fields/score/reason. [VERIFIED: codebase]
-   - What's unclear: single JSONB column vs dedicated table vs overloading `source_snippet` (bad).
-   - Recommendation: additive nullable `JSONB` column on `jobs` (e.g. `review_metadata` containing `reasons` + `duplicate`) via one Alembic migration; expose typed fields in admin schema. This is traceable and low-risk.
+   - Resolution: additive nullable JSONB column `jobs.review_evidence` (migration `0013_*`), not a separate table and not overloading `source_snippet`.
+   - Shape (additive): `{"reasons": ["..."], "duplicate": {"kind":"duplicate","duplicate_type":"exact|possible","score":...,"matched_fields":[...],"reason":"...","candidates":[{"job_id","status","title","company","city","created_at","public_url"}]}}`.
+   - Admin contract exposes typed/optional `review_evidence` (and derived reasons) on `JobAdmin` only; `JobPublic` remains contact-free and unchanged.
 
 2. **Which time field defines the 30-day window (D-02)?**
-   - What we know: `Job` has `created_at`, `updated_at`, `expires_at`; no `published_at`. Published jobs remain active until expiry. [VERIFIED: codebase]
-   - What's unclear: whether "publicação recente" should mean created or approved time.
-   - Recommendation: use `created_at` as default window anchor (exists for all statuses, deterministic). Make window days configurable by env (`DUPLICATE_LOOKBACK_DAYS=30`).
+   - Resolution: use `jobs.created_at` as the deterministic window anchor for all in-scope statuses (field exists for every row; no `published_at` column).
+   - Window is configurable via env `DUPLICATE_LOOKBACK_DAYS` (default `30`, integer >= 1) in `backend/app/core/config.py`; detection compares against `created_at >= now - lookback_days`.
 
 3. **How to count "duplicidades sinalizadas/incompletas" efficiently?**
-   - What we know: ReviewQueue currently knows counts per tab by calling list endpoint per status; list endpoint returns total only. [VERIFIED: codebase]
-   - What's unclear: cheapest way without heavy aggregate queries on every render.
-   - Recommendation: extend `GET /admin/jobs` response with additive `counts` computed by simple SQL COUNT filters for current scope (status totals + flagged counts). Keep payload small.
+   - Resolution: extend `GET /api/v1/admin/jobs` response additively with `counts` (status totals plus `duplicates` and `incomplete` flagged counts) computed via SQL COUNT/filter aggregates for the admin scope; keep payload small.
+   - ReviewQueue continues to use per-status list totals it already has, and also reads additive `counts` for duplicate/incomplete visibility (no new dashboard).
 
 4. **Should extraction-job status API expose duplicate counters explicitly?**
-   - What we know: `ExtractionJob` tracks saved_pending/saved_needs_review/discarded_count; ExtractForm renders these. [VERIFIED: codebase]
-   - What's unclear: whether "duplicidades sinalizadas" must be a first-class extraction-job counter or can be derived from needs_review reasons.
-   - Recommendation: minimally add `duplicate_flagged_count` (or similar) to extraction job aggregates if cheap; otherwise show "marcadas para revisão (possíveis duplicatas/incompletas)" using existing counters plus reason breakdown from batch/job details. Prefer additive counter for clarity.
+   - Resolution: yes, additive explicit counter `duplicate_flagged_count` on extraction job/batch aggregate responses (and runner accounting) for operational clarity in ExtractForm.
+   - `saved_needs_review` remains the total needs-review count; `duplicate_flagged_count` is the duplicate-specific subset signal (items may overlap by definition). No existing counter semantics removed.
 
 ## Environment Availability
 
