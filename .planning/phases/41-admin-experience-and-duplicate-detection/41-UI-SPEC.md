@@ -51,17 +51,19 @@ Exceptions:
 
 ## Typography
 
+Declared scale for Phase 41 (max 2 weights): **400** and **600** only.
+
 | Role | Size | Weight | Line Height |
 |------|------|--------|-------------|
 | Body | 14px (`text-sm` / `text-[14px]`) | 400 regular | 1.5 (`leading-normal` / default body) |
-| Label | 12px (`text-xs` / `text-[12px]`) for metadata/reason microcopy; 14px for button labels | 500 medium for badges/buttons, 400 for helper metadata | 1.5 |
+| Label | 12px (`text-xs` / `text-[12px]`) for metadata/reason microcopy; 14px for button labels | 400 regular (metadata) / 600 semibold (buttons, badges, summary labels) | 1.5 |
 | Heading | 20px (`text-[20px]` / `text-xl`) | 600 semibold | 1.25 (`leading-tight`) |
-| Display | 20px (admin page h1 on review context) / existing paste h1 unchanged | 600/700 as existing per page (do not regress paste h1) | 1.2 |
+| Display | 20px (admin page h1 review context) / existing paste h1 unchanged | 600 semibold (Phase 41 display elements) | 1.2 |
 
 Notes:
 - No new font sizes introduced. Reuse existing 12/14/20px sizes already present.
 - Long text (reason/snippet/title) keeps `overflow-wrap:anywhere` / `text-wrap:balance` where already used.
-- Max 2 weights in new Phase 41 UI: 400 and 600 (500 allowed only where already used by existing badge/button classes; prefer 400/600 for new copy).
+- Existing legacy (do not introduce in new Phase 41 elements): some existing admin classes may still render `500` (medium) or `700` (bold), such as the current paste-page h1. Do not add `500`/`700` to new Phase 41 UI; if touching an existing legacy element, preserve its weight but do not propagate it.
 
 ---
 
