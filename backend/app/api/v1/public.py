@@ -10,10 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.client_ip import UNKNOWN_IP, resolve_client_ip
 from app.core.config import get_settings
 from app.core.ratelimit import chat_search_limit, limiter, reveal_limit
-from app.crud import get_published, list_active_cities, list_published
+from app.crud import get_published, list_active_cities, list_published, list_published_candidates
 from app.db.session import get_session
 from app.deps import get_turnstile_verifier
-from app.schemas.chat import ChatSearchRequest, ChatSearchResponse, ChatSearchResults
+from app.schemas.chat import (
+    ChatSearchMatchItem,
+    ChatSearchRequest,
+    ChatSearchResponse,
+    ChatSearchResults,
+    MatchMetadata,
+)
 from app.schemas.job import (
     ContactRevealResponse,
     JobListResponse,
@@ -24,7 +30,8 @@ from app.schemas.job import (
 from app.services.cities import resolve_city, resolve_sort
 from app.services.intent.mapper import build_empty_intent
 from app.services.intent.parser import extract_and_map_intent
-from app.services.intent.schema import FieldStatus, IntentContract
+from app.services.intent.schema import FieldStatus, IntentContract, SearchCriteria
+from app.services.search import rank_search_results
 from app.services.social.image_media import VERSION_HASH_RE, get_or_build_public_asset
 from app.services.turnstile import TurnstileVerifier, turnstile_error_detail
 
@@ -114,8 +121,25 @@ def _chat_degraded_contract(
 
 def _is_effectively_no_params(contract: IntentContract) -> bool:
     applied = contract.applied_params
-    if applied.q or applied.city or applied.sort:
+    if applied.q or applied.city or applied.cities or applied.sort:
         return False
+    if applied.criteria is not None:
+        c = applied.criteria
+        if (
+            c.salary is not None
+            or c.experience is not None
+            or c.soft_signals
+            or c.contract_types.required
+            or c.contract_types.preferred
+            or c.contract_types.excluded
+            or c.work_modes.required
+            or c.work_modes.preferred
+            or c.work_modes.excluded
+            or c.benefits.required
+            or c.benefits.preferred
+            or c.benefits.excluded
+        ):
+            return False
     for fs in contract.field_statuses:
         status = getattr(fs.status, "value", fs.status)
         if status in {"aplicado", "aproximado"}:
@@ -357,25 +381,66 @@ async def chat_search(
 
         contract = _apply_approx_guidance(contract)
         applied = contract.applied_params
-        items, total = await list_published(
+        sort_order = applied.sort or "recentes"
+        cities_filter = applied.cities or ([applied.city] if applied.city else None)
+        candidates = await list_published_candidates(
             session,
-            page=payload.page,
-            limit=payload.limit,
-            q=applied.q,
-            city=applied.city,
-            sort=(applied.sort or "recentes"),
+            cities=cities_filter,
+            sort=sort_order,
         )
+        criteria = applied.criteria or SearchCriteria(
+            q=applied.q,
+            cities=list(cities_filter or []),
+            sort=applied.sort,
+        )
+        ranked = rank_search_results(candidates, criteria, sort=sort_order)
+        combined = ranked.exact + ranked.approximate
+        exact_total = len(ranked.exact)
+        approximate_total = len(ranked.approximate)
+        total = exact_total + approximate_total
+
+        offset = (payload.page - 1) * payload.limit
+        page_slice = combined[offset : offset + payload.limit]
+
+        page_items: list[JobPublic] = []
+        exact_items: list[ChatSearchMatchItem] = []
+        approximate_items: list[ChatSearchMatchItem] = []
+
+        for r in page_slice:
+            job_pub = JobPublic.model_validate(r.job)
+            page_items.append(job_pub)
+            bucket = "exact" if r.assessment.bucket == "exact" else "approximate"
+            match_item = ChatSearchMatchItem(
+                job=job_pub,
+                bucket=bucket,
+                match=MatchMetadata(
+                    bucket=bucket,
+                    confirmed=r.assessment.confirmed,
+                    unknown=r.assessment.unknown,
+                    conflicting_preferences=r.assessment.conflicting_preferences,
+                    reasons_ptbr=r.assessment.reasons_ptbr,
+                ),
+            )
+            if bucket == "exact":
+                exact_items.append(match_item)
+            else:
+                approximate_items.append(match_item)
+
         outcome = "success"
         reason = None
-        results_count = len(items)
+        results_count = len(page_items)
         total_count = total
         return ChatSearchResponse(
             interpretation=contract,
             results=ChatSearchResults(
-                items=[JobPublic.model_validate(job) for job in items],
+                items=page_items,
                 page=payload.page,
                 limit=payload.limit,
                 total=total,
+                exact_items=exact_items,
+                approximate_items=approximate_items,
+                exact_total=exact_total,
+                approximate_total=approximate_total,
             ),
         )
     except HTTPException:

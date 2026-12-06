@@ -15,6 +15,7 @@ PUBLISHED_TTL = timedelta(days=14)
 
 __all__ = [
     "list_published",
+    "list_published_candidates",
     "get_published",
     "list_active_cities",
     "bulk_create_pending",
@@ -36,7 +37,12 @@ def _escape_like(term: str) -> str:
     return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def _published_filters(*, q: str | None, city: str | None) -> list:
+def _published_filters(
+    *,
+    q: str | None = None,
+    city: str | None = None,
+    cities: list[str] | None = None,
+) -> list:
     """The ONE predicate list shared by the page query and the total count.
 
     ``status = 'published'`` is always present literally: the search trigram
@@ -45,7 +51,9 @@ def _published_filters(*, q: str | None, city: str | None) -> list:
     """
     filters: list = [Job.status == JobStatus.published, Job.expires_at > func.now()]
 
-    if city:
+    if cities:
+        filters.append(Job.city.in_(cities))
+    elif city:
         filters.append(Job.city == city)
 
     if q:
@@ -101,6 +109,23 @@ async def list_published(
     items = list((await session.scalars(items_stmt)).all())
     total = int((await session.scalar(count_stmt)) or 0)
     return items, total
+
+
+async def list_published_candidates(
+    session: AsyncSession,
+    *,
+    cities: list[str] | None = None,
+    sort: str = "recentes",
+    max_candidates: int = 500,
+) -> list[Job]:
+    """Return bounded published, non-expired Job candidates for deterministic ranking."""
+    filters = _published_filters(q=None, city=None, cities=cities)
+    oldest_first = sort == "antigas"
+    direction = Job.created_at.asc() if oldest_first else Job.created_at.desc()
+    tie_break = Job.id.asc() if oldest_first else Job.id.desc()
+
+    stmt = select(Job).where(*filters).order_by(direction, tie_break).limit(max_candidates)
+    return list((await session.scalars(stmt)).all())
 
 
 async def list_active_cities(session: AsyncSession) -> list[str]:
@@ -183,6 +208,23 @@ async def list_by_status(
     items = list((await session.scalars(items_stmt)).all())
     total = int((await session.scalar(count_stmt)) or 0)
     return items, total
+
+
+async def list_published_candidates(
+    session: AsyncSession,
+    *,
+    cities: list[str] | None = None,
+    sort: str = "recentes",
+    max_candidates: int = 500,
+) -> list[Job]:
+    """Return bounded published, non-expired Job candidates for deterministic ranking."""
+    filters = _published_filters(q=None, city=None, cities=cities)
+    oldest_first = sort == "antigas"
+    direction = Job.created_at.asc() if oldest_first else Job.created_at.desc()
+    tie_break = Job.id.asc() if oldest_first else Job.id.desc()
+
+    stmt = select(Job).where(*filters).order_by(direction, tie_break).limit(max_candidates)
+    return list((await session.scalars(stmt)).all())
 
 
 async def get_job(session: AsyncSession, job_id: uuid.UUID) -> Job | None:

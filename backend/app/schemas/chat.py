@@ -1,6 +1,8 @@
-"""Schemas do chat-search público (Phase 20, API-01..03)."""
+"""Schemas do chat-search público (Phase 20, Phase 42 additive buckets)."""
 
 from __future__ import annotations
+
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -36,13 +38,35 @@ class ChatSearchRequest(BaseModel):
         return stripped
 
 
+class MatchMetadata(BaseModel):
+    """Auditable deterministic match explanation for a chat search result."""
+
+    bucket: Literal["exact", "approximate"]
+    confirmed: list[str] = Field(default_factory=list)
+    unknown: list[str] = Field(default_factory=list)
+    conflicting_preferences: list[str] = Field(default_factory=list)
+    reasons_ptbr: list[str] = Field(default_factory=list)
+
+
+class ChatSearchMatchItem(BaseModel):
+    """JobPublic wrapped with deterministic match metadata."""
+
+    job: JobPublic
+    bucket: Literal["exact", "approximate"]
+    match: MatchMetadata
+
+
 class ChatSearchResults(BaseModel):
-    """Resultados pagináveis determinísticos, sem contato."""
+    """Resultados pagináveis determinísticos, sem contato (compat + buckets)."""
 
     items: list[JobPublic]
     page: int
     limit: int
     total: int
+    exact_items: list[ChatSearchMatchItem] = Field(default_factory=list)
+    approximate_items: list[ChatSearchMatchItem] = Field(default_factory=list)
+    exact_total: int = 0
+    approximate_total: int = 0
 
 
 class ChatSearchResponse(BaseModel):

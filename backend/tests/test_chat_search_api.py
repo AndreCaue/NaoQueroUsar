@@ -23,13 +23,14 @@ from app.services.intent.schema import (
 )
 
 
-SAO_PAULO = "São Paulo"
+AMERICANA = "Americana"
+SANTA_BARBARA = "Santa Bárbara d'Oeste"
 
 
 def _job(**overrides) -> Job:
     defaults = {
         "title": "Vaga de Teste",
-        "city": "Remoto",
+        "city": AMERICANA,
         "contact_phone": "+55 11 90000-0200",
         "status": JobStatus.published,
     }
@@ -75,7 +76,7 @@ async def test_chat_search_equivalent_to_public_jobs_and_hides_contacts(
         db_session,
         title="Analista de Dados",
         company="Empresa X",
-        city=SAO_PAULO,
+        city=AMERICANA,
         contact_email="segredo@example.com",
         contact_phone="+55 11 98888-0001",
     )
@@ -83,15 +84,16 @@ async def test_chat_search_equivalent_to_public_jobs_and_hides_contacts(
         db_session,
         title="Vendedor de Loja",
         company="Empresa Y",
-        city=SAO_PAULO,
+        city=AMERICANA,
         contact_email="outro@example.com",
     )
 
-    interpretation = _contract(q="analista", city=SAO_PAULO, sort="recentes")
+    interpretation = _contract(q="analista", city=AMERICANA, sort="recentes")
 
     async def fake_extract(*args, **kwargs):
         return interpretation
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     chat = await client.post(
@@ -103,7 +105,7 @@ async def test_chat_search_equivalent_to_public_jobs_and_hides_contacts(
 
     jobs = await client.get(
         "/api/v1/public/jobs",
-        params={"q": "analista", "city": "sao-paulo", "sort": "recentes", "page": 1, "limit": 20},
+        params={"q": "analista", "city": "americana", "sort": "recentes", "page": 1, "limit": 20},
     )
     assert jobs.status_code == 200
     jobs_body = jobs.json()
@@ -113,21 +115,22 @@ async def test_chat_search_equivalent_to_public_jobs_and_hides_contacts(
     assert body["results"]["total"] == jobs_body["total"]
     assert [i["id"] for i in body["results"]["items"]] == [i["id"] for i in jobs_body["items"]]
     assert body["interpretation"]["applied_params"]["q"] == "analista"
-    assert body["interpretation"]["applied_params"]["city"] == SAO_PAULO
+    assert body["interpretation"]["applied_params"]["city"] == AMERICANA
     assert body["interpretation"]["applied_params"]["sort"] == "recentes"
     _assert_no_contacts(body["results"]["items"])
 
 
 async def test_chat_search_pagination_and_total_consistent(db_session, client, monkeypatch):
-    await _insert(db_session, title="Analista Um", city=SAO_PAULO, contact_email="a@example.com")
-    await _insert(db_session, title="Analista Dois", city=SAO_PAULO, contact_phone="+55 11 97777-0002")
-    await _insert(db_session, title="Vendedor", city=SAO_PAULO)
+    await _insert(db_session, title="Analista Um", city=AMERICANA, contact_email="a@example.com")
+    await _insert(db_session, title="Analista Dois", city=AMERICANA, contact_phone="+55 11 97777-0002")
+    await _insert(db_session, title="Vendedor", city=AMERICANA)
 
-    interpretation = _contract(q="analista", city=SAO_PAULO, sort="recentes")
+    interpretation = _contract(q="analista", city=AMERICANA, sort="recentes")
 
     async def fake_extract(*args, **kwargs):
         return interpretation
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     resp = await client.post(
@@ -153,6 +156,7 @@ async def test_chat_search_response_has_interpretation_and_results_contract(
     async def fake_extract(*args, **kwargs):
         return interpretation
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     resp = await client.post(
@@ -207,6 +211,7 @@ async def test_chat_search_rate_limit_returns_429_with_retry_after(client, monke
     async def fake_extract(*args, **kwargs):
         return _contract(q="vaga", city=None, sort="recentes")
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     first = await client.post("/api/v1/public/chat-search", json={"message": "vaga remota"})
@@ -222,6 +227,7 @@ async def test_chat_search_llm_failure_degrades_safely(client, monkeypatch):
     async def fake_extract(*args, **kwargs):
         raise Exception("boom")
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     resp = await client.post("/api/v1/public/chat-search", json={"message": "vaga dev"})
@@ -240,6 +246,7 @@ async def test_chat_search_llm_timeout_degrades_with_timeout_reason(client, monk
     async def fake_extract(*args, **kwargs):
         raise Exception("timeout while waiting for provider")
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     resp = await client.post("/api/v1/public/chat-search", json={"message": "vaga dev"})
@@ -256,6 +263,7 @@ async def test_chat_search_no_extractable_params_returns_degraded_guidance(clien
     async def fake_extract(*args, **kwargs):
         return build_empty_intent("oi", reason_code="no_extractable_params")
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     resp = await client.post("/api/v1/public/chat-search", json={"message": "oi"})
@@ -302,6 +310,7 @@ async def test_chat_search_partial_support_and_non_whitelist_city_signaled(clien
     async def fake_extract(*args, **kwargs):
         return interpretation
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     resp = await client.post(
@@ -404,7 +413,7 @@ async def test_public_jobs_remain_independent_when_chat_disabled(
 ):
     settings = get_settings()
     monkeypatch.setattr(settings, "CHAT_SEARCH_ENABLED", False)
-    await _insert(db_session, title="Analista QA", city=SAO_PAULO, contact_email="a@example.com")
+    await _insert(db_session, title="Analista QA", city=AMERICANA, contact_email="a@example.com")
 
     jobs = await client.get("/api/v1/public/jobs")
     assert jobs.status_code == 200
@@ -420,15 +429,16 @@ async def test_chat_search_success_emits_structured_log_without_pii(
     await _insert(
         db_session,
         title="Analista Dados",
-        city=SAO_PAULO,
+        city=AMERICANA,
         contact_email="segredo-log@example.com",
     )
-    interpretation = _contract(q="analista", city=SAO_PAULO, sort="recentes")
+    interpretation = _contract(q="analista", city=AMERICANA, sort="recentes")
     sentinel_message = "mensagem sensivel usuario 123"
 
     async def fake_extract(*args, **kwargs):
         return interpretation
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     with caplog.at_level(logging.INFO):
@@ -498,6 +508,7 @@ async def test_chat_search_degraded_timeout_emits_structured_log(client, monkeyp
     async def fake_extract(*args, **kwargs):
         raise Exception("timeout while waiting for provider")
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     with caplog.at_level(logging.INFO):
@@ -519,7 +530,7 @@ async def test_mvp_dev_pleno_sp_salary_equivalence_and_no_contacts(db_session, c
         db_session,
         title="Desenvolvedor Pleno React",
         company="Empresa MVP",
-        city=SAO_PAULO,
+        city=AMERICANA,
         contact_email="mvp1@example.com",
         contact_phone="+55 11 90000-1001",
     )
@@ -527,7 +538,7 @@ async def test_mvp_dev_pleno_sp_salary_equivalence_and_no_contacts(db_session, c
         db_session,
         title="Analista Financeiro",
         company="Outra Empresa",
-        city=SAO_PAULO,
+        city=AMERICANA,
         contact_email="nao-mvp1@example.com",
     )
 
@@ -581,7 +592,7 @@ async def test_mvp_dev_pleno_sp_salary_equivalence_and_no_contacts(db_session, c
                 reason="Ordenação não informada explicitamente; nenhuma preferência aplicada.",
             ),
         ],
-        applied_params=AppliedParams(q="dev pleno", city=SAO_PAULO, sort=None),
+        applied_params=AppliedParams(q="dev pleno", city=AMERICANA, sort=None),
         limitations=["unsupported_structured_filter", "non_native_fields_limited", "textual_approximation_in_q"],
         meta={},
     )
@@ -589,6 +600,7 @@ async def test_mvp_dev_pleno_sp_salary_equivalence_and_no_contacts(db_session, c
     async def fake_extract(*args, **kwargs):
         return interpretation
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     chat = await client.post(
@@ -600,12 +612,12 @@ async def test_mvp_dev_pleno_sp_salary_equivalence_and_no_contacts(db_session, c
 
     jobs = await client.get(
         "/api/v1/public/jobs",
-        params={"q": "dev pleno", "city": "sao-paulo", "sort": "recentes", "page": 1, "limit": 20},
+        params={"q": "dev pleno", "city": "americana", "sort": "recentes", "page": 1, "limit": 20},
     )
     assert jobs.status_code == 200
     jobs_body = jobs.json()
 
-    assert body["interpretation"]["applied_params"] == {"q": "dev pleno", "city": SAO_PAULO, "sort": None}
+    assert body["interpretation"]["applied_params"] == {"q": "dev pleno", "city": AMERICANA, "sort": None}
     assert body["results"]["total"] == jobs_body["total"]
     assert [i["id"] for i in body["results"]["items"]] == [i["id"] for i in jobs_body["items"]]
     _assert_no_contacts(body["results"]["items"])
@@ -629,7 +641,7 @@ async def test_mvp_remoto_frontend_react_clt_textual_approximation(db_session, c
         db_session,
         title="Analista Presencial",
         company="Outra",
-        city=SAO_PAULO,
+        city=AMERICANA,
         contact_phone="+55 11 90000-2002",
     )
 
@@ -683,6 +695,7 @@ async def test_mvp_remoto_frontend_react_clt_textual_approximation(db_session, c
     async def fake_extract(*args, **kwargs):
         return interpretation
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     chat = await client.post(
@@ -712,7 +725,7 @@ async def test_mvp_parecidas_seed_textual_limitado_no_semantic_link_id(db_sessio
         db_session,
         title="Analista de Marketing Digital",
         company="Empresa Seed",
-        city=SAO_PAULO,
+        city=AMERICANA,
         contact_email="seed@example.com",
     )
 
@@ -736,6 +749,7 @@ async def test_mvp_parecidas_seed_textual_limitado_no_semantic_link_id(db_sessio
     async def fake_extract(*args, **kwargs):
         return interpretation
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     chat = await client.post(
@@ -834,6 +848,7 @@ async def test_mvp_campinas_ou_remoto_salary_partial_support_signaled(db_session
     async def fake_extract(*args, **kwargs):
         return interpretation
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     chat = await client.post(
@@ -871,7 +886,7 @@ async def test_mvp_estagio_marketing_digital_sp_equivalence(db_session, client, 
         db_session,
         title="Estágio Marketing Digital",
         company="Agência SP",
-        city=SAO_PAULO,
+        city=AMERICANA,
         contact_email="mvp5@example.com",
     )
     await _insert(
@@ -914,7 +929,7 @@ async def test_mvp_estagio_marketing_digital_sp_equivalence(db_session, client, 
                 reason="Campo sem filtro estruturado nativo; usado como aproximação textual em q.",
             ),
         ],
-        applied_params=AppliedParams(q="marketing digital estágio", city=SAO_PAULO, sort=None),
+        applied_params=AppliedParams(q="marketing digital estágio", city=AMERICANA, sort=None),
         limitations=["non_native_fields_limited", "textual_approximation_in_q"],
         meta={},
     )
@@ -922,6 +937,7 @@ async def test_mvp_estagio_marketing_digital_sp_equivalence(db_session, client, 
     async def fake_extract(*args, **kwargs):
         return interpretation
 
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
     monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
 
     chat = await client.post(
@@ -933,12 +949,143 @@ async def test_mvp_estagio_marketing_digital_sp_equivalence(db_session, client, 
 
     jobs = await client.get(
         "/api/v1/public/jobs",
-        params={"q": "marketing digital estágio", "city": "sao-paulo", "sort": "recentes", "page": 1, "limit": 20},
+        params={"q": "marketing digital estágio", "city": "americana", "sort": "recentes", "page": 1, "limit": 20},
     )
     assert jobs.status_code == 200
     jobs_body = jobs.json()
 
-    assert body["interpretation"]["applied_params"]["city"] == SAO_PAULO
+    assert body["interpretation"]["applied_params"]["city"] == AMERICANA
     assert body["results"]["total"] == jobs_body["total"]
     assert [i["id"] for i in body["results"]["items"]] == [i["id"] for i in jobs_body["items"]]
     _assert_no_contacts(body["results"]["items"])
+
+
+async def test_chat_search_phase42_two_buckets_salary_and_exclusions_mocked(monkeypatch):
+    import uuid
+    from httpx import ASGITransport, AsyncClient
+    from app.db.session import get_session
+    from app.main import app
+    from app.services.intent.schema import (
+        CriterionMode,
+        GroupCriteria,
+        SalaryCriteria,
+        SalaryOp,
+        SearchCriteria,
+    )
+
+    now = datetime.now(timezone.utc)
+    j_exact = Job(
+        id=uuid.uuid4(),
+        title="Operador de Caixa",
+        company="Mercado A",
+        city=AMERICANA,
+        salary="R$ 3.500,00",
+        activities="Regime CLT",
+        contact_email="a@example.com",
+        contact_phone="+55 19 99999-0001",
+        status=JobStatus.published,
+        created_at=now,
+        updated_at=now,
+        expires_at=now,
+    )
+    j_approx = Job(
+        id=uuid.uuid4(),
+        title="Atendente de Caixa",
+        company="Mercado B",
+        city=SANTA_BARBARA,
+        salary="A combinar",
+        activities="Horário comercial",
+        contact_email="b@example.com",
+        status=JobStatus.published,
+        created_at=now,
+        updated_at=now,
+        expires_at=now,
+    )
+    j_excluded_pj = Job(
+        id=uuid.uuid4(),
+        title="Operador de Caixa",
+        company="Mercado C",
+        city=AMERICANA,
+        salary="R$ 3.500,00",
+        activities="Contratação PJ",
+        contact_phone="+55 19 99999-0003",
+        status=JobStatus.published,
+        created_at=now,
+        updated_at=now,
+        expires_at=now,
+    )
+    j_excluded_sal = Job(
+        id=uuid.uuid4(),
+        title="Operador de Caixa",
+        company="Mercado D",
+        city=AMERICANA,
+        salary="R$ 2.000,00",
+        activities="Regime CLT",
+        status=JobStatus.published,
+        created_at=now,
+        updated_at=now,
+        expires_at=now,
+    )
+
+    criteria = SearchCriteria(
+        q="operador de caixa",
+        cities=[AMERICANA, SANTA_BARBARA],
+        salary=SalaryCriteria(min_amount=3000.0, min_op=SalaryOp.GT, mode=CriterionMode.REQUIRED),
+        contract_types=GroupCriteria(excluded=["pj"]),
+    )
+    interpretation = IntentContract(
+        understood=UnderstoodIntent(q="operador de caixa", cities=[AMERICANA, SANTA_BARBARA]),
+        field_statuses=[
+            FieldAssessment(
+                field="city",
+                understood=[AMERICANA, SANTA_BARBARA],
+                applied=[AMERICANA, SANTA_BARBARA],
+                status=FieldStatus.APLICADO,
+                reason_code="multi_city_or",
+                reason="Cidades aplicadas.",
+            )
+        ],
+        applied_params=AppliedParams(
+            q="operador de caixa",
+            city=None,
+            cities=[AMERICANA, SANTA_BARBARA],
+            sort=None,
+            criteria=criteria,
+        ),
+        limitations=[],
+        meta={},
+    )
+
+    async def fake_extract(*args, **kwargs):
+        return interpretation
+
+    async def fake_candidates(*args, **kwargs):
+        return [j_exact, j_approx, j_excluded_pj, j_excluded_sal]
+
+    async def fake_session():
+        yield object()
+
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
+    monkeypatch.setattr("app.api.v1.public.extract_and_map_intent", fake_extract)
+    monkeypatch.setattr("app.api.v1.public.list_published_candidates", fake_candidates)
+    app.dependency_overrides[get_session] = fake_session
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            resp = await ac.post(
+                "/api/v1/public/chat-search",
+                json={"message": "operador de caixa em Americana ou Santa Bárbara acima de 3 mil não quero PJ"},
+            )
+    finally:
+        app.dependency_overrides.pop(get_session, None)
+
+    assert resp.status_code == 200
+    body = resp.json()
+    res = body["results"]
+    assert res["exact_total"] == 1
+    assert res["approximate_total"] == 1
+    assert res["total"] == 2
+    assert [i["job"]["id"] for i in res["exact_items"]] == [str(j_exact.id)]
+    assert [i["job"]["id"] for i in res["approximate_items"]] == [str(j_approx.id)]
+    _assert_no_contacts(res["items"])
+    _assert_no_contacts([i["job"] for i in res["exact_items"]])
+    _assert_no_contacts([i["job"] for i in res["approximate_items"]])
