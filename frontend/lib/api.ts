@@ -23,6 +23,31 @@ export interface JobPublic {
   expires_at: string; // ISO 8601
 }
 
+export interface DuplicateCandidate {
+  job_id: string;
+  status: string;
+  title: string;
+  company: string | null;
+  city: string | null;
+  created_at: string | null;
+  public_url: string | null;
+}
+
+export interface DuplicateEvidence {
+  kind: "duplicate";
+  duplicate_type: "exact" | "possible";
+  score: number;
+  matched_fields: string[];
+  reason: string;
+  candidates: DuplicateCandidate[];
+}
+
+export interface JobReviewEvidence {
+  reasons: string[];
+  missing_fields?: string[];
+  duplicate: DuplicateEvidence | null;
+}
+
 /**
  * Admin job payload — includes contact fields for admin review.
  *
@@ -46,6 +71,7 @@ export interface JobAdmin {
   created_at: string; // ISO 8601
   updated_at: string; // ISO 8601
   expires_at: string; // ISO 8601
+  review_evidence?: JobReviewEvidence | null;
 }
 
 /**
@@ -67,12 +93,20 @@ export interface JobUpdate {
   contact_phone?: string | null;
 }
 
+export interface JobAdminCounts {
+  pending: number;
+  needs_review: number;
+  duplicates: number;
+  incomplete: number;
+}
+
 /** Response from listAdminJobs — paginated admin list. */
 export interface JobAdminListResponse {
   items: JobAdmin[];
   page: number;
   limit: number;
   total: number;
+  counts?: JobAdminCounts | null;
 }
 
 /** Response from list public jobs — paginated public list. */
@@ -124,6 +158,7 @@ export interface ExtractionBatch {
   warning_message: string | null;
   started_at: string | null;
   finished_at: string | null;
+  duplicate_flagged_count?: number;
 }
 
 export interface ExtractionJob {
@@ -148,6 +183,7 @@ export interface ExtractionJob {
   started_at: string | null;
   finished_at: string | null;
   batches: ExtractionBatch[];
+  duplicate_flagged_count?: number;
 }
 
 /**
