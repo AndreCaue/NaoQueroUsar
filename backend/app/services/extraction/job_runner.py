@@ -345,7 +345,7 @@ async def run_extraction_job(
                 # Force manual linkage as needs_review.
                 if kept_entries:
                     cand, _outcome, reasons, missing_fields = kept_entries[0]
-                    reason = "Complemento detectado, mas o alvo anterior n?o foi localizado com seguran?a; revisar manualmente."
+                    reason = "Complemento detectado, mas o alvo anterior não foi localizado com segurança; revisar manualmente."
                     reasons = _dedupe_strings([*reasons, reason])
                     missing_fields = _dedupe_strings(missing_fields)
                     kept_entries = [(cand, CandidateOutcome.save_needs_review, reasons, missing_fields)]
@@ -443,13 +443,32 @@ async def run_extraction_job(
                                 cand0, _o0, _r0, _m0 = kept_entries[0]
                                 kept_entries[0] = (cand0, CandidateOutcome.save_needs_review, reasons0, missing0)
                             else:
-                                # keep duplicate evidence; just ensure forced needs_review + reasons/missing preserved
+                                # keep duplicate evidence; merge forced manual-link reason/missing_fields (WR-02)
                                 row0["status"] = JobStatus.needs_review
+                                existing = row0.get("review_evidence") or {}
+                                merged_reasons = _dedupe_strings([
+                                    *list((existing.get("reasons") if isinstance(existing, dict) else []) or []),
+                                    *kept_entries[0][2],
+                                ])
+                                merged_missing = _dedupe_strings([
+                                    *list((existing.get("missing_fields") if isinstance(existing, dict) else []) or []),
+                                    *kept_entries[0][3],
+                                ])
+                                if isinstance(existing, dict):
+                                    existing["reasons"] = merged_reasons
+                                    existing["missing_fields"] = merged_missing
+                                    row0["review_evidence"] = existing
+                                else:
+                                    row0["review_evidence"] = {
+                                        "reasons": merged_reasons,
+                                        "missing_fields": merged_missing,
+                                        "duplicate": None,
+                                    }
                                 kept_entries[0] = (
                                     kept_entries[0][0],
                                     CandidateOutcome.save_needs_review,
-                                    _dedupe_strings(kept_entries[0][2]),
-                                    _dedupe_strings(kept_entries[0][3]),
+                                    merged_reasons,
+                                    merged_missing,
                                 )
 
                         # clean internal helper fields before persistence
@@ -507,7 +526,7 @@ async def run_extraction_job(
                                     "status": JobStatus.needs_review,
                                     "source_snippet": merged_candidate.source_snippet,
                                     "review_evidence": {
-                                        "reasons": _dedupe_strings([*kept_entries[0][2], "Complemento detectado, mas o alvo anterior n?o foi localizado com seguran?a; revisar manualmente."]),
+                                        "reasons": _dedupe_strings([*kept_entries[0][2], "Complemento detectado, mas o alvo anterior não foi localizado com segurança; revisar manualmente."]),
                                         "missing_fields": _dedupe_strings(kept_entries[0][3]),
                                         "duplicate": None,
                                     },

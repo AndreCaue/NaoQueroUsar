@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.models.job import JobStatus
+from app.models.job import Job, JobStatus
 from app.services.duplicate_detection import build_duplicate_evidence, find_duplicate_candidate
 
 
@@ -188,3 +188,111 @@ async def test_non_published_candidate_has_no_public_url_and_no_mutation():
     assert evidence is not None
     assert evidence["candidates"][0]["public_url"] is None
     assert dict(existing.__dict__) == snapshot
+
+
+@pytest.mark.asyncio
+async def test_exact_duplicate_evidence_persists_real_jsonb(db_session):
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    existing = Job(
+        title="Operador de Produção",
+        company="Empresa X",
+        city="Americana",
+        contact_email=None,
+        contact_phone="+5519991112233",
+        status=JobStatus.published,
+        created_at=now - timedelta(days=2),
+        expires_at=now + timedelta(days=10),
+        activities="A",
+        requirements="R",
+    )
+    db_session.add(existing)
+    await db_session.commit()
+    await db_session.refresh(existing)
+
+    candidate = _candidate(
+        title="Operador de Producao",
+        city="Americana",
+        contact_phone="+55 (19) 99111-2233",
+        contact_email=None,
+    )
+    evidence = await find_duplicate_candidate(db_session, candidate=candidate, lookback_days=30, now=now)
+
+    assert evidence is not None
+    assert evidence["duplicate_type"] == "exact"
+
+    flagged = Job(
+        title="Operador de Produção",
+        company="Empresa X",
+        city="Americana",
+        contact_email=None,
+        contact_phone="+5519991112233",
+        status=JobStatus.needs_review,
+        created_at=now,
+        expires_at=now + timedelta(days=14),
+        activities="A",
+        requirements="R",
+        review_evidence=evidence,
+    )
+    db_session.add(flagged)
+    await db_session.commit()
+    await db_session.refresh(flagged)
+
+    assert flagged.review_evidence["duplicate"]["duplicate_type"] == "exact"
+    candidate_payload = flagged.review_evidence["duplicate"]["candidates"][0]
+    assert candidate_payload["job_id"] == str(existing.id)
+    assert isinstance(candidate_payload["created_at"], str)
+    assert candidate_payload["public_url"] == f"/job/{existing.id}"
+
+
+@pytest.mark.asyncio
+async def test_possible_duplicate_evidence_persists_real_jsonb(db_session):
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    existing = Job(
+        title="Operador de Máquinas",
+        company="Empresa X",
+        city="Americana",
+        contact_email=None,
+        contact_phone="+5519991112233",
+        status=JobStatus.published,
+        created_at=now - timedelta(days=2),
+        expires_at=now + timedelta(days=10),
+        activities="A",
+        requirements="R",
+    )
+    db_session.add(existing)
+    await db_session.commit()
+    await db_session.refresh(existing)
+
+    candidate = _candidate(
+        title="Auxiliar de Produção",
+        city="Americana",
+        contact_phone="+5519991112233",
+        contact_email=None,
+        company="Empresa X",
+    )
+    evidence = await find_duplicate_candidate(db_session, candidate=candidate, lookback_days=30, now=now)
+
+    assert evidence is not None
+    assert evidence["duplicate_type"] == "possible"
+
+    flagged = Job(
+        title="Auxiliar de Produção",
+        company="Empresa X",
+        city="Americana",
+        contact_email=None,
+        contact_phone="+5519991112233",
+        status=JobStatus.needs_review,
+        created_at=now,
+        expires_at=now + timedelta(days=14),
+        activities="A",
+        requirements="R",
+        review_evidence=evidence,
+    )
+    db_session.add(flagged)
+    await db_session.commit()
+    await db_session.refresh(flagged)
+
+    assert flagged.review_evidence["duplicate"]["duplicate_type"] == "possible"
+    candidate_payload = flagged.review_evidence["duplicate"]["candidates"][0]
+    assert candidate_payload["job_id"] == str(existing.id)
+    assert isinstance(candidate_payload["created_at"], str)

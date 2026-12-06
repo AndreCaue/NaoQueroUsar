@@ -1135,3 +1135,108 @@ async def test_duplicate_and_extractor_needs_review_merge_reasons(db_session, en
     assert len(reasons) == len(list(dict.fromkeys(reasons)))
     assert "salary" in (saved.review_evidence.get("missing_fields") or [])
     assert saved.review_evidence["duplicate"]["duplicate_type"] == "possible"
+
+
+@pytest.mark.asyncio
+async def test_merge_missing_target_preserves_manual_link_reason_when_duplicate_detected(db_session, engine, monkeypatch):
+    from app.services.extraction.job_runner import run_extraction_job
+    import app.services.extraction.job_runner as runner_mod
+
+    factory = await _factory(engine)
+    monkeypatch.setattr(runner_mod, "async_session_factory", factory)
+    settings = make_settings()
+
+    async with factory() as s:
+        job = await create_extraction_job_with_batches(
+            s,
+            original_text="orig",
+            normalized_text="b1\n\nb2",
+            batch_texts=["b1", "b2"],
+            max_jobs=50,
+        )
+        await s.commit()
+        job_id = job.id
+
+    async def fake_get_last_merge_context(session, *, job_id, before_batch_index):
+        return {
+            "title": "Base D14",
+            "company": "ACME",
+            "city": "Americana",
+            "source_snippet": "Base snippet",
+            "raw_city": "Americana",
+        }
+
+    async def fake_find_duplicate_candidate(session, *, candidate, lookback_days=30, now=None):
+        return {
+            "kind": "duplicate",
+            "duplicate_type": "possible",
+            "score": 0.82,
+            "matched_fields": ["contact_email", "city", "title_similar"],
+            "reason": "Possível duplicata: mesmo e-mail, mesma cidade, título muito parecido.",
+            "candidates": [{
+                "job_id": str(uuid.uuid4()),
+                "status": "pending",
+                "title": "Base D14 existente",
+                "company": "ACME",
+                "city": "Americana",
+                "created_at": None,
+                "public_url": None,
+            }],
+        }
+
+    async def fake_extract(batch_text, settings, **kwargs):
+        if batch_text == "b1":
+            return make_result(
+                kept=[(
+                    make_candidate(
+                        title="Base D14",
+                        company="ACME",
+                        contact_email="d14-merge-dup@e.com",
+                        salary=None,
+                        benefits=None,
+                        source_snippet="Base D14 Americana",
+                    ),
+                    CandidateOutcome.save,
+                )]
+            )
+        return make_result(
+            kept=[(
+                make_candidate(
+                    title="Base D14",
+                    company=None,
+                    contact_email="d14-merge-dup@e.com",
+                    salary="R$ 2.500",
+                    benefits="VT",
+                    source_snippet="Mesma vaga acima",
+                ),
+                CandidateOutcome.save,
+            )],
+            merge_previous_applied=True,
+        )
+
+    monkeypatch.setattr(runner_mod, "get_last_merge_context", fake_get_last_merge_context)
+    monkeypatch.setattr(runner_mod, "find_duplicate_candidate", fake_find_duplicate_candidate)
+    monkeypatch.setattr(runner_mod, "extract_single_batch", fake_extract)
+    await run_extraction_job(job_id, settings=settings, sleep=lambda *_: asyncio.sleep(0))
+
+    async with factory() as s:
+        jobs = list(
+            (
+                await s.scalars(
+                    select(Job)
+                    .where(Job.title == "Base D14", Job.contact_email == "d14-merge-dup@e.com")
+                    .order_by(Job.created_at.asc(), Job.id.asc())
+                )
+            ).all()
+        )
+        batches = await list_extraction_batches(s, job_id)
+
+    assert len(jobs) == 2
+    fallback_row = next(j for j in jobs if j.salary == "R$ 2.500")
+    assert fallback_row.status == JobStatus.needs_review
+    assert fallback_row.review_evidence is not None
+    assert fallback_row.review_evidence.get("duplicate") is not None
+    reasons = fallback_row.review_evidence.get("reasons", [])
+    assert any("alvo anterior" in r.lower() or "não foi localizado" in r.lower() for r in reasons)
+    assert any("duplicata" in r.lower() for r in reasons)
+    assert batches[1].status == ExtractionBatchStatus.ok

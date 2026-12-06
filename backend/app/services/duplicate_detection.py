@@ -79,14 +79,16 @@ def _is_in_scope(row: Job, *, now: datetime, window_start: datetime) -> bool:
 
 def _candidate_payload(row: Job) -> dict[str, Any]:
     status = row.status.value if hasattr(row.status, "value") else str(row.status)
+    created_at = getattr(row, "created_at", None)
+    job_id = getattr(row, "id", None)
     return {
-        "job_id": row.id,
+        "job_id": str(job_id) if job_id is not None else None,
         "status": status,
         "title": row.title,
         "company": getattr(row, "company", None),
         "city": getattr(row, "city", None),
-        "created_at": getattr(row, "created_at", None),
-        "public_url": f"/job/{row.id}" if status == JobStatus.published.value else None,
+        "created_at": created_at.isoformat() if hasattr(created_at, "isoformat") else (str(created_at) if created_at is not None else None),
+        "public_url": f"/job/{job_id}" if status == JobStatus.published.value and job_id is not None else None,
     }
 
 
