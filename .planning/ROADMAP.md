@@ -64,7 +64,7 @@
 - [x] Phase 41: Admin Experience and Duplicate Detection — duplicate identification, editable review workflow (4/4 plans) — completed 2026-12-06 (UAT 3/3; verification reconciled)
 - [ ] Phase 42: User Conversational Search Fundamental — NL intent, DB search, basic ranking (0/TBD plans, not started)
 - [ ] Phase 43: Search Enhancement, Memory & No-Results — hybrid search, conversational memory, absence handling (0/TBD plans, not started)
-- [ ] Phase 44: ADM-AI-04 Structured Attribute Ownership & Schema Evaluation — gap closure for orphaned ADM-AI-04 (0/1 plans)
+- [x] Phase 44: ADM-AI-04 Structured Attribute Ownership & Schema Evaluation — gap closure for orphaned ADM-AI-04 (1/1 plans) — completed 2026-12-06
 
 </details>
 
@@ -97,5 +97,5 @@
 | 41. Admin Experience and Duplicate Detection | v1.7 | 4/4 | Complete | 2026-12-06 |
 | 42. User Conversational Search Fundamental | v1.7 | 0/TBD | Pending | — |
 | 43. Search Enhancement, Memory & No-Results | v1.7 | 0/TBD | Pending | — |
-| 44. ADM-AI-04 Structured Attribute Ownership & Schema Evaluation | v1.7 | 0/1 | Pending | — |
+| 44. ADM-AI-04 Structured Attribute Ownership & Schema Evaluation | v1.7 | 1/1 | Complete | 2026-12-06 |
 | Phase 37 P02 | 10min | 2 tasks | 1 files |

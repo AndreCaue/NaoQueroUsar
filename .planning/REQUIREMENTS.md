@@ -23,7 +23,7 @@ Requirements for milestone v1.7: Chatbot Revisão e Melhoria. Each maps to roadm
 
 #### ADM-AI-04 — Extração estruturada de informações
 
-- [ ] **ADM-AI-04**: Chatbot extrai todos os atributos relevantes do texto original compatíveis com modelo de dados existente; campos incluem: Identificação (cargo, título, empresa, categoria profissional, área atuação, número de vagas, senioridade), Localização (cidade, estado, bairro, região, modalidade presencial/remota/híbrida), Remuneração (salário mínimo/máximo, moeda, periodicidade, salário fixo/comissão/ variável, salário a combinar, não informado), Características contratuais (CLT, PJ, Estágio, Temporário, Aprendiz, Freelancer, Outros), Benefícios (VT, VR, VA, convênio médico/odontológico, Cesta básica, Seguro de vida, Bonificações, Outros), Requisitos (escolaridade, experiência, conhecimentos técnicos, certificados, idiomas, CNH, disponibilidade horária, competências, requisitos obrigatórios/desejáveis), Informações operacionais (jornada, horário entrada/saida, escala, turno, dias trabalho, responsabilidades, atividades, data limite candidatura, instruções candidatura), Contatos (telefone, WhatsApp, e-mail, site, link candidatura, contato recrutador para candidatura); informações estruturadas separadas de observações complementares; não adicionar colunas indiscriminadamente ao banco; avaliar quais atributos já existem e quais alterações são necessárias.
+- [x] **ADM-AI-04**: Chatbot extrai todos os atributos relevantes do texto original compatíveis com modelo de dados existente; campos incluem: Identificação (cargo, título, empresa, categoria profissional, área atuação, número de vagas, senioridade), Localização (cidade, estado, bairro, região, modalidade presencial/remota/híbrida), Remuneração (salário mínimo/máximo, moeda, periodicidade, salário fixo/comissão/ variável, salário a combinar, não informado), Características contratuais (CLT, PJ, Estágio, Temporário, Aprendiz, Freelancer, Outros), Benefícios (VT, VR, VA, convênio médico/odontológico, Cesta básica, Seguro de vida, Bonificações, Outros), Requisitos (escolaridade, experiência, conhecimentos técnicos, certificados, idiomas, CNH, disponibilidade horária, competências, requisitos obrigatórios/desejáveis), Informações operacionais (jornada, horário entrada/saida, escala, turno, dias trabalho, responsabilidades, atividades, data limite candidatura, instruções candidatura), Contatos (telefone, WhatsApp, e-mail, site, link candidatura, contato recrutador para candidatura); informações estruturadas separadas de observações complementares; não adicionar colunas indiscriminadamente ao banco; avaliar quais atributos já existem e quais alterações são necessárias.
 
 #### ADM-AI-05 — Política de não alucinação
 
@@ -154,7 +154,7 @@ Which phases cover which requirements. Updated by milestone audit gap-closure pl
 | ADM-AI-01 | Phase 39 | Complete |
 | ADM-AI-02 | Phase 39 | Complete |
 | ADM-AI-03 | Phase 39 | Complete |
-| ADM-AI-04 | Phase 44 | Pending (gap closure) |
+| ADM-AI-04 | Phases 39/40/44 | Complete (evidence: 39-VERIFICATION ADM-AI-01..03, 40-VERIFICATION ADM-AI-05..07, 44-COVERAGE-AUDIT.md; existing schema + safe representations, no new columns) |
 | ADM-AI-05 | Phase 40 | Complete |
 | ADM-AI-06 | Phase 40 | Complete |
 | ADM-AI-07 | Phase 40 | Complete |
@@ -185,7 +185,7 @@ Which phases cover which requirements. Updated by milestone audit gap-closure pl
 - v1.7 requirements: 29 total
 - Mapped to phases (39-44): 18
 - Unmapped (declared, outside v1.7 audit scope): 11
-- Audit-gapped (v1.7): 0 unsatisfied after mapping (ADM-AI-04 -> Phase 44 gap closure; USR-AI-01..09 -> Phases 42-43)
+- Audit-gapped (v1.7): 0 unsatisfied after mapping (ADM-AI-04 closed by evidence in Phase 44 audit -> Phases 39/40/44; USR-AI-01..09 -> Phases 42-43 pending planning)
 
 ---
 
