@@ -231,7 +231,7 @@ async def test_exact_duplicate_evidence_persists_real_jsonb(db_session):
         expires_at=now + timedelta(days=14),
         activities="A",
         requirements="R",
-        review_evidence=evidence,
+        review_evidence={"reasons": [evidence["reason"]], "missing_fields": [], "duplicate": evidence},
     )
     db_session.add(flagged)
     await db_session.commit()
@@ -286,7 +286,7 @@ async def test_possible_duplicate_evidence_persists_real_jsonb(db_session):
         expires_at=now + timedelta(days=14),
         activities="A",
         requirements="R",
-        review_evidence=evidence,
+        review_evidence={"reasons": [evidence["reason"]], "missing_fields": [], "duplicate": evidence},
     )
     db_session.add(flagged)
     await db_session.commit()
