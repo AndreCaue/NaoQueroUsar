@@ -8,7 +8,7 @@
 - ✅ **v1.4 Polimento UX e Admin** — Phases 26–28 (shipped 2026-11-23, audit `tech_debt` accepted) — [Archive](./milestones/v1.4-ROADMAP.md)
 - ✅ **v1.5 Integração Instagram na Revisão** — Phases 29–33 (shipped 2026-11-27, audit `tech_debt` accepted) — [Archive](./milestones/v1.5-ROADMAP.md)
 - ✅ **v1.6 Ajustes Admin, Cidades e Social** — Phases 34–38 (shipped 2026-12-03, audit `gaps_found` accepted) — [Archive](./milestones/v1.6-ROADMAP.md)
-- ✅ **v1.7 Chatbot Revisão e Melhoria** — Phases 39–43 (in progress) — [Archive](./milestones/v1.7-ROADMAP.md)
+- ✅ **v1.7 Chatbot Revisão e Melhoria** — Phases 39–44 (in progress) — [Archive](./milestones/v1.7-ROADMAP.md)
 
 ## Phases
 
@@ -57,13 +57,14 @@
 </details>
 
 <details>
-<summary>✅ v1.7 Chatbot Revisão e Melhoria (Phases 39–43) — IN PROGRESS</summary>
+<summary>✅ v1.7 Chatbot Revisão e Melhoria (Phases 39–44) — IN PROGRESS</summary>
 
-- [x] Phase 39: Administrative Extraction Engine — LLM character limit removal, multi-extraction, message preprocessing (5/5 plans)
-- [x] Phase 40: Structured Outputs and No-Hallucination Policy — JSON Schema, semantic validation, salary normalization (3/3 plans)
-- [x] Phase 41: Admin Experience and Duplicate Detection — duplicate identification, editable review workflow (4/4 plans)
-- [x] Phase 42: User Conversational Search Fundamental — NL intent, DB search, basic ranking (4/4 plans)
-- [x] Phase 43: Search Enhancement, Memory & No-Results — hybrid search, conversational memory, absence handling (4/4 plans)
+- [x] Phase 39: Administrative Extraction Engine — LLM character limit removal, multi-extraction, message preprocessing (8/8 plans) — completed 2026-12-05
+- [x] Phase 40: Structured Outputs and No-Hallucination Policy — JSON Schema, semantic validation, salary normalization (3/3 plans) — completed 2026-12-05
+- [x] Phase 41: Admin Experience and Duplicate Detection — duplicate identification, editable review workflow (4/4 plans) — completed 2026-12-06 (UAT 3/3; verification reconciled)
+- [ ] Phase 42: User Conversational Search Fundamental — NL intent, DB search, basic ranking (0/TBD plans, not started)
+- [ ] Phase 43: Search Enhancement, Memory & No-Results — hybrid search, conversational memory, absence handling (0/TBD plans, not started)
+- [ ] Phase 44: ADM-AI-04 Structured Attribute Ownership & Schema Evaluation — gap closure for orphaned ADM-AI-04 (0/1 plans)
 
 </details>
 
@@ -91,9 +92,10 @@
 | 36. Social Draft Auto-Prefill and Readiness UX | v1.6 | 5/5 | Complete | 2026-11-30 |
 | 37. Admin Navigation Polish and Regression Sweep | v1.6 | 2/2 | Complete | 2026-12-02 |
 | 38. CITY-02 Cleanup Evidence & Operational Closure | v1.6 | 2/2 | Complete | 2026-12-03 |
-| 39. Administrative Extraction Engine | v1.7 | 8/8 | Complete   | 2026-12-05 |
-| 40. Structured Outputs and No-Hallucination Policy | v1.7 | 3/3 | Complete    | 2026-12-05 |
-| 41. Admin Experience and Duplicate Detection | v1.7 | 4/4 | In Progress | — |
-| 42. User Conversational Search Fundamental | v1.7 | 4/4 | Pending | — |
-| 43. Search Enhancement, Memory & No-Results | v1.7 | 4/4 | Pending | — |
+| 39. Administrative Extraction Engine | v1.7 | 8/8 | Complete | 2026-12-05 |
+| 40. Structured Outputs and No-Hallucination Policy | v1.7 | 3/3 | Complete | 2026-12-05 |
+| 41. Admin Experience and Duplicate Detection | v1.7 | 4/4 | Complete | 2026-12-06 |
+| 42. User Conversational Search Fundamental | v1.7 | 0/TBD | Pending | — |
+| 43. Search Enhancement, Memory & No-Results | v1.7 | 0/TBD | Pending | — |
+| 44. ADM-AI-04 Structured Attribute Ownership & Schema Evaluation | v1.7 | 0/1 | Pending | — |
 | Phase 37 P02 | 10min | 2 tasks | 1 files |

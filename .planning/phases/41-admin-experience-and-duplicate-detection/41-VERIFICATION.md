@@ -1,7 +1,7 @@
 ---
 phase: 41-admin-experience-and-duplicate-detection
-verified: 2026-12-06T04:55:00Z
-status: human_needed
+verified: 2026-12-06T14:15:00Z
+status: passed
 score: 4/4 must-have truths verified
 re_verification:
   previous_status: gaps_found
@@ -9,25 +9,35 @@ re_verification:
   gaps_closed:
     - "CR-01: duplicate evidence payload is now JSON-safe for real JSONB persistence (job_id string, created_at ISO string) in exact and possible paths."
     - "ROADMAP Phase 41 scope reconciled: removed undelivered admin back-button claim; phase remains in-progress for verification closure."
+    - "Human UAT completed (3/3 pass) on 2026-12-06: DB-backed JSONB regression, real duplicate extraction save, and admin review UI smoke all approved. See 41-HUMAN-UAT.md."
   gaps_remaining: []
   regressions: []
+uat_evidence:
+  file: ".planning/phases/41-admin-experience-and-duplicate-detection/41-HUMAN-UAT.md"
+  status: complete
+  passed: 3
+  total: 3
+  updated: 2026-12-06T14:15:00Z
 human_verification:
   - test: "Run DB-backed duplicate persistence tests on a migrated test DB"
     expected: "test_exact_duplicate_evidence_persists_real_jsonb and test_possible_duplicate_evidence_persists_real_jsonb pass; a duplicate-flagged needs_review row persists with review_evidence.duplicate.candidates[0].job_id as string and created_at as ISO string."
     why_human: "Local pytest DB is env-blocked (missing jobs.review_evidence / extraction_jobs.duplicate_flagged_count). Code/tests were inspected and compile/import-safe, but the real JSONB persistence path was not executed in this environment."
+    result: passed (41-HUMAN-UAT.md Test 1)
   - test: "Trigger a real DB-wide duplicate during extraction save on a migrated environment"
     expected: "Batch completes (no batch save failure); candidate is saved as needs_review with review_evidence.duplicate evidence; row is not discarded."
     why_human: "Confirms end-to-end save-time behavior across real DB/session/runner wiring beyond unit/fake-session coverage."
+    result: passed (41-HUMAN-UAT.md Test 2)
   - test: "Open /admin/review with one duplicate needs_review row and one non-duplicate needs_review row"
-    expected: "Counters show Pendentes/Precisam revisão/Duplicatas sinalizadas/Incompletas; duplicate row shows exact/possible badge and collapsed 'Ver detalhes da duplicata'; non-duplicate needs_review row shows 'Motivo da revisão' and 'Campos que precisam revisão'; Editar/Aprovar/Excluir still work."
+    expected: "Counters show Pendentes/Precisam revis?o/Duplicatas sinalizadas/Incompletas; duplicate row shows exact/possible badge and collapsed 'Ver detalhes da duplicata'; non-duplicate needs_review row shows 'Motivo da revis?o' and 'Campos que precisam revis?o'; Editar/Aprovar/Excluir still work."
     why_human: "Visual rendering, pt-BR encoding, collapsed-details interaction, and mobile layout require human confirmation."
+    result: passed (41-HUMAN-UAT.md Test 3)
 ---
 
 # Phase 41: Admin Experience and Duplicate Detection Verification Report
 
 **Phase Goal:** Admin Experience and Duplicate Detection - duplicate identification, editable review workflow (ADM-AI-08 duplicate detection DB-wide with evidence/needs_review; ADM-AI-09 admin sees duplicate evidence and can approve/edit/discard; no silent discard). Gap closure 41-04 fixed JSON-safe JSONB persistence and reconciled scope.
 **Verified:** 2026-12-06T04:55:00Z
-**Status:** human_needed
+**Status:** passed (UAT 3/3 approved; see 41-HUMAN-UAT.md)
 **Re-verification:** Yes — after gap closure (41-04)
 
 ## Goal Achievement

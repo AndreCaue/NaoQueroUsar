@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.7
 milestone_name: Chatbot Revisão e Melhoria
-status: executing
-stopped_at: Phase 41 gap closure plan 04 executed (DB-backed verification pending local schema migration)
-last_updated: "2026-12-06T04:49:00Z"
-last_activity: 2026-12-06 -- Completed 41-04 gap closure (JSON-safe duplicate evidence + roadmap scope reconciliation)
+status: gap_closure_planned
+stopped_at: Milestone gap closure planned (v1.7 audit) ? 41 reconciled, 44 planned, 42/43 pending planning
+last_updated: "2026-12-06T15:30:00Z"
+last_activity: 2026-12-06 -- Planned v1.7 milestone gaps (41 reconciled via UAT, 44 created for ADM-AI-04, 42/43 dirs created)
 progress:
-  total_phases: 4
-  completed_phases: 3
-  total_plans: 16
-  completed_plans: 13
-  percent: 81
+  total_phases: 5
+  completed_phases: 4
+  total_plans: 18
+  completed_plans: 16
+  percent: 89
 ---
 
 # Project State
@@ -25,10 +25,10 @@ See: .planning/PROJECT.md (updated 2026-12-03)
 
 ## Current Position
 
-Phase: 41 (admin-experience-and-duplicate-detection) — EXECUTING (gap closure)
-Plan: 4 of 4 (41-04 executed)
-Status: Gap closure code/doc landed; verification pending DB-backed test env
-Last activity: 2026-12-06 -- Completed 41-04 gap closure
+Phase: 44 (adm-ai-04-structured-attribute-ownership-schema-evaluation) ? GAP CLOSURE PLANNED (gap closure)
+Plan: 0 of 1 (44-01 planned)
+Status: 41 reconciled (UAT 3/3). Remaining gaps: ADM-AI-04 (Phase 44) and USR-AI-01..09 (Phases 42-43, not planned).
+Last activity: 2026-12-06 -- Planned milestone gaps from v1.7-MILESTONE-AUDIT.md
 
 ## Performance Metrics
 
@@ -73,6 +73,7 @@ Last activity: 2026-12-06 -- Completed 41-04 gap closure
 ### Decisions
 
 Decisions are logged in PROJECT.md Key Decisions table.
+- [v1.7 milestone gap closure 2026-12-06]: 41-HUMAN-UAT passed 3/3; ADM-AI-08/09 reconciled as complete. ADM-AI-04 mapped to new Phase 44 (gap closure). USR-AI-01..09 remain owned by missing Phases 42/43 (dirs created, planning pending).
 Recent decisions affecting current work:
 
 - v1.5 roadmap: 4 phases (29-32), coarse granularity, continuing numbering from v1.4. All 17 v1.5 requirements mapped (META/IMAG/REVW/PUBL/HARD).
@@ -166,8 +167,8 @@ Items acknowledged and deferred at milestone v1.6 close on 2026-12-03 (user sele
 
 Last session: 2026-12-06T04:49:00Z
 Stopped at: Phase 41 gap closure plan 04 executed
-Resume file: .planning/phases/41-admin-experience-and-duplicate-detection/41-04-SUMMARY.md
-Next: Re-run Phase 41 verification after migrating local/test DB schema; then close ADM-AI-08/ADM-AI-09 evidence gaps.
+Resume file: .planning/v1.7-MILESTONE-AUDIT.md
+Next: `/gsd-plan-phase 44` (ADM-AI-04 coverage audit) and/or `/gsd-plan-phase 42` (USR conversational search). Then re-run `/gsd-audit-milestone`.
 
 ## Operator Next Steps
 

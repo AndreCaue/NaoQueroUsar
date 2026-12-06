@@ -11,7 +11,7 @@ Requirements for milestone v1.7: Chatbot Revisão e Melhoria. Each maps to roadm
 
 #### ADM-AI-01 — Remoção de limites artificiais de caracteres
 
-- [ ] **ADM-AI-01**: Administrador pode inserir grandes volumes de texto (múltiplas mensagens WhatsApp) sem limite arbitrário de caracteres; sistema estima tokens antes do envio e divide conteúdo em lotes inteligentes quando necessário; processamento incremental com controle de concorrência; preservação integral do conteúdo original com indicadores de progresso e cancelamento/reprocessamento de lotes com falhas.
+- [x] **ADM-AI-01**: Administrador pode inserir grandes volumes de texto (múltiplas mensagens WhatsApp) sem limite arbitrário de caracteres; sistema estima tokens antes do envio e divide conteúdo em lotes inteligentes quando necessário; processamento incremental com controle de concorrência; preservação integral do conteúdo original com indicadores de progresso e cancelamento/reprocessamento de lotes com falhas.
 
 #### ADM-AI-02 — Extração de múltiplas vagas
 
@@ -19,7 +19,7 @@ Requirements for milestone v1.7: Chatbot Revisão e Melhoria. Each maps to roadm
 
 #### ADM-AI-03 — Pré-processamento de mensagens
 
-- [ ] **ADM-AI-03**: Mecanismo interpreta textos reais do WhatsApp incluindo emojis, caracteres especiais, formatação Markdown/WhatsApp, abreviações, erros ortográficos, quebras de linha inconsistentes, horários/data de mensagens, identificações de remetentes, mensagens encaminhadas, telefones com diferentes formatações, links de candidatura, textos em maiúsculas, informações repetidas; limpeza remove ruídos sem eliminar informações relevantes; conteúdo original preservado para rastreabilidade.
+- [x] **ADM-AI-03**: Mecanismo interpreta textos reais do WhatsApp incluindo emojis, caracteres especiais, formatação Markdown/WhatsApp, abreviações, erros ortográficos, quebras de linha inconsistentes, horários/data de mensagens, identificações de remetentes, mensagens encaminhadas, telefones com diferentes formatações, links de candidatura, textos em maiúsculas, informações repetidas; limpeza remove ruídos sem eliminar informações relevantes; conteúdo original preservado para rastreabilidade.
 
 #### ADM-AI-04 — Extração estruturada de informações
 
@@ -27,23 +27,23 @@ Requirements for milestone v1.7: Chatbot Revisão e Melhoria. Each maps to roadm
 
 #### ADM-AI-05 — Política de não alucinação
 
-- [ ] **ADM-AI-05**: Chatbot administrativo segue regras rigorosas: nunca inventa salários, benefícios, empresas, contatos, requisitos, localizações ou regime de contratação; quando informação não está presente, retorna null, desconhecido ou estado equivalente; diferencia explicitamente informação confirmada, normalizada, ambígua, e ausente; associa campos críticos a trechos do texto original quando possível; inferências de classificação profissional identificadas como inferências e não como confirmadas pelo anunciante.
+- [x] **ADM-AI-05**: Chatbot administrativo segue regras rigorosas: nunca inventa salários, benefícios, empresas, contatos, requisitos, localizações ou regime de contratação; quando informação não está presente, retorna null, desconhecido ou estado equivalente; diferencia explicitamente informação confirmada, normalizada, ambígua, e ausente; associa campos críticos a trechos do texto original quando possível; inferências de classificação profissional identificadas como inferências e não como confirmadas pelo anunciante.
 
 #### ADM-AI-06 — Structured Outputs e validação
 
-- [ ] **ADM-AI-06**: Substitui respostas textuais frágeis por saídas estruturadas e previsíveis; avalia utilização de JSON Schema Structured Outputs da Groq com strict mode; implementa schema centralizado, validação em runtime, tipagem consistente, tratamento de respostas inválidas, tentativas limitadas de recuperação, validação de valores monetários, validação de contatos, validação de campos enumerados, tratamento consistente de campos desconhecidos; utiliza bibliotecas de validação já presentes no projeto; valida semanticamente os dados antes da persistência mesmo quando resposta JSON estiver estruturalmente correta.
+- [x] **ADM-AI-06**: Substitui respostas textuais frágeis por saídas estruturadas e previsíveis; avalia utilização de JSON Schema Structured Outputs da Groq com strict mode; implementa schema centralizado, validação em runtime, tipagem consistente, tratamento de respostas inválidas, tentativas limitadas de recuperação, validação de valores monetários, validação de contatos, validação de campos enumerados, tratamento consistente de campos desconhecidos; utiliza bibliotecas de validação já presentes no projeto; valida semanticamente os dados antes da persistência mesmo quando resposta JSON estiver estruturalmente correta.
 
 #### ADM-AI-07 — Normalização semântica
 
-- [ ] **ADM-AI-07**: Cria camada centralizada de normalização que permite ao chatbot do usuário encontrar vagas mesmo com nomenclaturas distintas; exemplos: Aux. Administrativo → Auxiliar Administrativo, Assist. Adm. → Assistente Administrativo, Dev Front → Desenvolvedor Frontend, Vendedor(a) → Vendedor, Americana/SP → Americana, São Paulo, R$ 2.500,00 → valor numérico 2500, 2,5 mil → valor numérico 2500, VT → Vale-transporte, VR → Vale-refeição, VA → Vale-alimentação; não transforma cargos semelhantes em equivalentes; preserva valor original e valor normalizado quando necessário.
+- [x] **ADM-AI-07**: Cria camada centralizada de normalização que permite ao chatbot do usuário encontrar vagas mesmo com nomenclaturas distintas; exemplos: Aux. Administrativo → Auxiliar Administrativo, Assist. Adm. → Assistente Administrativo, Dev Front → Desenvolvedor Frontend, Vendedor(a) → Vendedor, Americana/SP → Americana, São Paulo, R$ 2.500,00 → valor numérico 2500, 2,5 mil → valor numérico 2500, VT → Vale-transporte, VR → Vale-refeição, VA → Vale-alimentação; não transforma cargos semelhantes em equivalentes; preserva valor original e valor normalizado quando necessário.
 
 #### ADM-AI-08 — Detecção de duplicidades
 
-- [ ] **ADM-AI-08**: Identifica vagas duplicadas considerando: cargo, empresa, cidade, contatos, descrição, salário, link candidatura, similaridade textual, período de publicação; utiliza mecanismos determinísticos para duplicidades exatas e mecanismos de similaridade para possíveis duplicidades; não depende exclusivamente da IA para identificar duplicidades; apresenta possíveis duplicidades ao administrador para revisão; vagas semelhantes não são automaticamente descartadas.
+- [x] **ADM-AI-08**: Identifica vagas duplicadas considerando: cargo, empresa, cidade, contatos, descrição, salário, link candidatura, similaridade textual, período de publicação; utiliza mecanismos determinísticos para duplicidades exatas e mecanismos de similaridade para possíveis duplicidades; não depende exclusivamente da IA para identificar duplicidades; apresenta possíveis duplicidades ao administrador para revisão; vagas semelhantes não são automaticamente descartadas.
 
 #### ADM-AI-09 — Experiência administrativa
 
-- [ ] **ADM-AI-09**: Administrador visualiza quantidade de vagas identificadas, processadas, válidas, possíveis duplicidades, vagas incompletas, campos que necessitam revisão, lotes com erros, progresso de processamento; permite edição individual, aprovação, rejeição e confirmação de vagas; preserva fluxo administrativo atual quando já satisfaz requisitos; não publica automaticamente informações ambíguas ou inválidas.
+- [x] **ADM-AI-09**: Administrador visualiza quantidade de vagas identificadas, processadas, válidas, possíveis duplicidades, vagas incompletas, campos que necessitam revisão, lotes com erros, progresso de processamento; permite edição individual, aprovação, rejeição e confirmação de vagas; preserva fluxo administrativo atual quando já satisfaz requisitos; não publica automaticamente informações ambíguas ou inválidas.
 
 ### USR — User Conversational AI
 
@@ -147,20 +147,47 @@ Explicitly excluded. Documented to prevent scope creep.
 
 ## Traceability
 
-Which phases cover which requirements. Updated during roadmap creation.
+Which phases cover which requirements. Updated by milestone audit gap-closure planning (2026-12-06).
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| ADM-AI-01 | Phase 1 | Pending |
-| ADM-AI-02 | Phase 1 | Complete |
-| ... (continua para todas as requirements) | ... | ... |
+| ADM-AI-01 | Phase 39 | Complete |
+| ADM-AI-02 | Phase 39 | Complete |
+| ADM-AI-03 | Phase 39 | Complete |
+| ADM-AI-04 | Phase 44 | Pending (gap closure) |
+| ADM-AI-05 | Phase 40 | Complete |
+| ADM-AI-06 | Phase 40 | Complete |
+| ADM-AI-07 | Phase 40 | Complete |
+| ADM-AI-08 | Phase 41 | Complete (UAT 3/3 passed 2026-12-06) |
+| ADM-AI-09 | Phase 41 | Complete (UAT 3/3 passed 2026-12-06) |
+| USR-AI-01 | Phase 42 | Pending |
+| USR-AI-02 | Phase 42 | Pending |
+| USR-AI-03 | Phase 42 | Pending |
+| USR-AI-04 | Phase 42/43 | Pending |
+| USR-AI-05 | Phase 42 | Pending |
+| USR-AI-06 | Phase 43 | Pending |
+| USR-AI-07 | Phase 43 | Pending |
+| USR-AI-08 | Phase 43 | Pending |
+| USR-AI-09 | Phase 43 | Pending |
+| GROQ-01 | Unmapped (not in v1.7 audit scope) | Pending |
+| GROQ-02 | Unmapped (not in v1.7 audit scope) | Pending |
+| GROQ-03 | Unmapped (not in v1.7 audit scope) | Pending |
+| GROQ-04 | Unmapped (not in v1.7 audit scope) | Pending |
+| GROQ-05 | Unmapped (not in v1.7 audit scope) | Pending |
+| INT-AI-01 | Unmapped (not in v1.7 audit scope) | Pending |
+| INT-AI-02 | Unmapped (not in v1.7 audit scope) | Pending |
+| INT-AI-03 | Unmapped (not in v1.7 audit scope) | Pending |
+| SEC-01 | Unmapped (not in v1.7 audit scope) | Pending |
+| OBS-01 | Unmapped (not in v1.7 audit scope) | Pending |
+| TST-01 | Unmapped (not in v1.7 audit scope) | Pending |
 
 **Coverage:**
-- v1.7 requirements: [total] total
-- Mapped to phases: [mapped]
-- Unmapped: [Z] ⚠️
+- v1.7 requirements: 29 total
+- Mapped to phases (39-44): 18
+- Unmapped (declared, outside v1.7 audit scope): 11
+- Audit-gapped (v1.7): 0 unsatisfied after mapping (ADM-AI-04 -> Phase 44 gap closure; USR-AI-01..09 -> Phases 42-43)
 
 ---
 
 **Requirements defined:** 2026-12-03
-**Last updated:** 2026-12-03 after Milestone v1.7 started (Chatbot Revisão e Melhoria)
+**Last updated:** 2026-12-06 after `/gsd-plan-milestone-gaps` (v1.7 audit gap closure planning)
