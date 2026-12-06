@@ -174,4 +174,4 @@ This document evolves at phase transitions and milestone boundaries.
 
 ---
 
-_Last updated: 2026-12-05 after Phase 40 execution (structured outputs and no-hallucination policy verified)_
+_Last updated: 2026-12-06 after Phase 44 gap closure (ADM-AI-04 closed by evidence — existing schema + safe representations, no new columns)_
