@@ -1,0 +1,20 @@
+﻿{
+  "commit_docs": true,
+  "milestone_version": "v1.7",
+  "milestone_name": "Chatbot Revis├úo e Melhoria",
+  "milestone_slug": "chatbot-revis-o-e-melhoria",
+  "phase_count": 4,
+  "completed_phases": 4,
+  "all_phases_complete": true,
+  "archived_milestones": [],
+  "archive_count": 0,
+  "project_exists": true,
+  "roadmap_exists": true,
+  "state_exists": true,
+  "archive_exists": false,
+  "phases_dir_exists": true,
+  "project_root": "C:\\Users\\AndreC\\Desktop\\Teste\\NaoQueroUsar",
+  "agents_installed": true,
+  "missing_agents": [],
+  "project_title": "EmpregaNoix"
+}
