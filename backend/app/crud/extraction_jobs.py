@@ -180,6 +180,7 @@ async def recompute_job_aggregates(session: AsyncSession, job_id: uuid.UUID) -> 
     job.saved_pending = sum(int(b.saved_pending or 0) for b in batches)
     job.saved_needs_review = sum(int(b.saved_needs_review or 0) for b in batches)
     job.discarded_count = sum(int(b.discarded_count or 0) for b in batches)
+    job.duplicate_flagged_count = sum(int(b.duplicate_flagged_count or 0) for b in batches)
     job.chunks = len(batches)
     job.cap_reached = any(bool(b.cap_reached) for b in batches)
     job.warning_message = next((b.warning_message for b in batches if b.warning_message), None)
@@ -401,6 +402,7 @@ async def mark_batch_ok(
     detected_count: int | None = None,
     extracted_count: int = 0,
     discarded_count: int = 0,
+    duplicate_flagged_count: int = 0,
     saved_pending: int = 0,
     saved_needs_review: int = 0,
     cap_reached: bool = False,
@@ -411,6 +413,7 @@ async def mark_batch_ok(
         saved_pending = int(counters.get("saved_pending", saved_pending))
         saved_needs_review = int(counters.get("saved_needs_review", saved_needs_review))
         discarded_count = int(counters.get("discarded_count", discarded_count))
+        duplicate_flagged_count = int(counters.get("duplicate_flagged_count", duplicate_flagged_count))
         extracted_count = int(counters.get("extracted_count", extracted_count))
         detected_count = counters.get("detected_count", detected_count)
         truncated = bool(counters.get("truncated", truncated))
@@ -428,6 +431,7 @@ async def mark_batch_ok(
     batch.saved_pending = saved_pending
     batch.saved_needs_review = saved_needs_review
     batch.discarded_count = discarded_count
+    batch.duplicate_flagged_count = duplicate_flagged_count
     batch.extracted_count = extracted_count
     batch.detected_count = detected_count
     batch.truncated = truncated
@@ -645,6 +649,7 @@ async def reset_failed_batch_for_retry(
     batch.saved_pending = 0
     batch.saved_needs_review = 0
     batch.discarded_count = 0
+    batch.duplicate_flagged_count = 0
     batch.extracted_count = 0
     batch.detected_count = None
     batch.truncated = False

@@ -288,6 +288,7 @@ async def bulk_create_pending(session: AsyncSession, rows: list[dict]) -> list[J
             contact_phone=row.get("contact_phone"),
             status=row["status"],
             source_snippet=row["source_snippet"],
+            review_evidence=row.get("review_evidence"),
         )
         session.add(job)
         jobs.append(job)

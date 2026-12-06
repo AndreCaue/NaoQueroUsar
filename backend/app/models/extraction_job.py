@@ -71,6 +71,9 @@ class ExtractionJob(Base):
     discarded_count: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("0")
     )
+    duplicate_flagged_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
     cap_reached: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
@@ -135,6 +138,9 @@ class ExtractionJobBatch(Base):
         Integer, nullable=False, server_default=text("0")
     )
     discarded_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    duplicate_flagged_count: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("0")
     )
     cap_reached: Mapped[bool] = mapped_column(

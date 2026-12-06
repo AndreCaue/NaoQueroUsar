@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     EXTRACT_CHUNK_DELAY_SECONDS: float = 2.5  # RPM 30 => >=2s between calls
     EXTRACT_TIMEOUT_SECONDS: int = 180        # per-batch/legacy technical timeout constant
     EXTRACT_STALE_RUNNING_SECONDS: int = 300  # stale-run recovery threshold (D-01/D-03)
+    DUPLICATE_LOOKBACK_DAYS: int = 30          # D-02 duplicate candidate window (created_at)
 
     # Cloudflare Turnstile + rate limiting (Phase 3 — SECR-01/02/03)
     TURNSTILE_SECRET_KEY: str = ""

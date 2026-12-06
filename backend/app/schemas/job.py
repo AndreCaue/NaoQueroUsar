@@ -19,6 +19,7 @@ are guarded by ``require_admin`` — contact is only visible behind auth.
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -103,6 +104,38 @@ class ContactRevealResponse(BaseModel):
     contact_phone: str | None = None
 
 
+class DuplicateCandidate(BaseModel):
+    job_id: uuid.UUID
+    status: str
+    title: str
+    company: str | None = None
+    city: str | None = None
+    created_at: datetime | None = None
+    public_url: str | None = None
+
+
+class DuplicateEvidence(BaseModel):
+    kind: Literal["duplicate"] = "duplicate"
+    duplicate_type: Literal["exact", "possible"]
+    score: float = 0.0
+    matched_fields: list[str] = Field(default_factory=list)
+    reason: str
+    candidates: list[DuplicateCandidate] = Field(default_factory=list)
+
+
+class JobReviewEvidence(BaseModel):
+    reasons: list[str] = Field(default_factory=list)
+    missing_fields: list[str] = Field(default_factory=list)
+    duplicate: DuplicateEvidence | None = None
+
+
+class JobAdminCounts(BaseModel):
+    pending: int = 0
+    needs_review: int = 0
+    duplicates: int = 0
+    incomplete: int = 0
+
+
 class JobAdmin(BaseModel):
     """Admin-facing job schema with contact + source_snippet exposure.
 
@@ -126,6 +159,7 @@ class JobAdmin(BaseModel):
     contact_phone: str | None = None
     source_snippet: str | None = None
     social_prefill_failures: dict[str, bool] = Field(default_factory=dict)
+    review_evidence: JobReviewEvidence | None = None
     created_at: datetime
     updated_at: datetime
     expires_at: datetime
@@ -226,6 +260,7 @@ class JobAdminListResponse(BaseModel):
     page: int
     limit: int
     total: int
+    counts: JobAdminCounts | None = None
 
 
 class JobApproveResponse(BaseModel):

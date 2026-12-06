@@ -83,6 +83,7 @@ class ExtractionBatchResponse(BaseModel):
     saved_pending: int
     saved_needs_review: int
     discarded_count: int
+    duplicate_flagged_count: int = 0
     discarded_items: list[ExtractionDiscardedItemResponse] = Field(default_factory=list)
     cap_reached: bool = False
     detected_count: int | None = None
@@ -106,6 +107,7 @@ class ExtractionJobResponse(BaseModel):
     saved_pending: int
     saved_needs_review: int
     discarded_count: int
+    duplicate_flagged_count: int = 0
     discarded_items: list[ExtractionDiscardedItemResponse] = Field(default_factory=list)
     cap_reached: bool = False
     chunks: int

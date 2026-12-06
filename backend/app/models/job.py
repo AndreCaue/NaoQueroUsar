@@ -56,6 +56,7 @@ class Job(Base):
     social_prefill_failures: Mapped[dict[str, bool]] = mapped_column(
         JSONB, nullable=False, server_default=text("'{}'::jsonb"),
     )
+    review_evidence: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
