@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.7
 milestone_name: Chatbot Revisão e Melhoria
-status: gap_closure_planned
-stopped_at: Milestone gap closure planned (v1.7 audit) ? 41 reconciled, 44 planned, 42/43 pending planning
-last_updated: "2026-12-06T15:30:00Z"
-last_activity: 2026-12-06 -- Planned v1.7 milestone gaps (41 reconciled via UAT, 44 created for ADM-AI-04, 42/43 dirs created)
+status: milestone_complete
+stopped_at: Milestone complete (Phase 44 was final phase)
+last_updated: 2026-12-06T22:59:59.809Z
+last_activity: 2026-12-06 -- Phase 44 execution started
 progress:
-  total_phases: 5
-  completed_phases: 4
+  total_phases: 7
+  completed_phases: 3
   total_plans: 18
-  completed_plans: 16
-  percent: 89
+  completed_plans: 17
+  percent: 43
 ---
 
 # Project State
@@ -21,14 +21,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-03)
 
 **Core value:** Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos — sem cadastro, sem login, sem fricção.
-**Current focus:** Phase 41 — admin-experience-and-duplicate-detection
+**Current focus:** Milestone complete
 
 ## Current Position
 
-Phase: 44 (adm-ai-04-structured-attribute-ownership-schema-evaluation) ? GAP CLOSURE PLANNED (gap closure)
-Plan: 0 of 1 (44-01 planned)
-Status: 41 reconciled (UAT 3/3). Remaining gaps: ADM-AI-04 (Phase 44) and USR-AI-01..09 (Phases 42-43, not planned).
-Last activity: 2026-12-06 -- Planned milestone gaps from v1.7-MILESTONE-AUDIT.md
+Phase: 44
+Plan: Not started
+Status: Milestone complete
+Last activity: 2026-12-06
 
 ## Performance Metrics
 
@@ -73,7 +73,9 @@ Last activity: 2026-12-06 -- Planned milestone gaps from v1.7-MILESTONE-AUDIT.md
 ### Decisions
 
 Decisions are logged in PROJECT.md Key Decisions table.
+
 - [v1.7 milestone gap closure 2026-12-06]: 41-HUMAN-UAT passed 3/3; ADM-AI-08/09 reconciled as complete. ADM-AI-04 mapped to new Phase 44 (gap closure). USR-AI-01..09 remain owned by missing Phases 42/43 (dirs created, planning pending).
+
 Recent decisions affecting current work:
 
 - v1.5 roadmap: 4 phases (29-32), coarse granularity, continuing numbering from v1.4. All 17 v1.5 requirements mapped (META/IMAG/REVW/PUBL/HARD).
