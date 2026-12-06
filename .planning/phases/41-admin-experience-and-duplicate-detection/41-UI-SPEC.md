@@ -105,8 +105,9 @@ Contrast/legibility: keep text on dark surfaces using existing `text-fg` (#e2e8f
 | Missing fields label | `Campos para revisar:` {field labels} |
 | Empty state heading | `Nenhuma vaga para revisar` (existing) |
 | Empty state body | `Quando surgir algo novo, aparece aqui. Nada para revisar agora.` (existing) |
-| Review load error | `Não foi possível carregar a fila.` (existing fallback) |
-| Extraction load error | `Erro ao consultar status da extração` (existing fallback) |
+| Review load error | `Não foi possível carregar a fila. Tente novamente.` (existing fallback) |
+| Extraction load error | `Não foi possível consultar o status da extração. Tente novamente em instantes.` (existing fallback) |
+| Retry action (erro/carregamento) | `Tentar novamente` |
 | Destructive confirmation | `Excluir vaga`: `Esta ação remove a vaga. Essa ação não pode ser desfeita.` (existing) |
 
 Copy rules (Phase 41):
@@ -137,7 +138,7 @@ Copy rules (Phase 41):
 
 **States:**
 - Loading: show skeleton-neutral placeholders or keep previous counts; do not layout-shift badly.
-- Error: counters may be hidden if unavailable; page error state remains the existing error block.
+- Error: counters may be hidden if unavailable; page error state remains the existing error block with action `Tentar novamente` (recovery path).
 
 ### 2) Review Row Duplicate Signal (`frontend/components/admin/ReviewRow.tsx`)
 
@@ -185,7 +186,7 @@ Copy rules (Phase 41):
 
 **States:**
 - Queued/running: counters update on poll.
-- Terminal partial/failed: keep counters visible with existing error/warning blocks.
+- Terminal partial/failed: keep counters visible with existing error/warning blocks; extraction load/poll error copy includes recovery path (`Tente novamente em instantes.`) and existing batch retry action remains `Reprocessar lote`.
 - Cap reached: keep existing warning block unchanged.
 
 ### 4) Actions and Safety (D-06, D-13, D-15)
@@ -220,7 +221,9 @@ Copy rules (Phase 41):
 | Needs review (incomplete/ambiguous) | Review row | `Precisam correção` tab/context + `Motivo da revisão` / `Campos para revisar` block |
 | Extraction running | Paste page | Existing progress/counters update; actions disabled appropriately |
 | Extraction partial/failed | Paste page | Existing error/warning + per-batch failed state + retry action |
-| Admin action error | Review queue | Existing toast/error; optimistic update rolls back |
+| Review load error | Review queue | Error block shows `Não foi possível carregar a fila. Tente novamente.` with `Tentar novamente` action (reload) |
+| Extraction load error | Paste page | Error message shows `Não foi possível consultar o status da extração. Tente novamente em instantes.` (recovery path explicit) |
+| Admin action error | Review queue | Existing toast/error; optimistic update rolls back (state recovered) |
 
 ---
 
