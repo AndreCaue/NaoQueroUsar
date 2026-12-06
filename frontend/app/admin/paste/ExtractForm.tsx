@@ -291,6 +291,7 @@ export default function ExtractForm() {
                 </span>
                 <span className="badge">Salvas (pendentes): {job.saved_pending}</span>
                 <span className="badge">Precisam revisão: {job.saved_needs_review}</span>
+                <span className="badge">Duplicatas sinalizadas: {job.duplicate_flagged_count ?? 0}</span>
                 <span className="badge">Descartadas: {job.discarded_count}</span>
               </div>
 

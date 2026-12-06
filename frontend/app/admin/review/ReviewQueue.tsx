@@ -13,6 +13,7 @@ import {
   getSocialStatus,
   listAdminJobs,
   type JobAdmin,
+  type JobAdminCounts,
   type SocialPostStatusItem,
 } from "@/lib/api";
 import { buildAdminLoginHref } from "@/lib/adminReturnTo";
@@ -78,6 +79,7 @@ export function ReviewQueue() {
     pending: null,
     needs_review: null,
   });
+  const [reviewCounts, setReviewCounts] = useState<JobAdminCounts | null>(null);
 
   const [selectedJob, setSelectedJob] = useState<JobAdmin | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -106,6 +108,7 @@ export function ReviewQueue() {
         setItems(result.items);
         setTotal(result.total);
         setCounts((prev) => ({ ...prev, [tab]: result.total }));
+        setReviewCounts(result.counts ?? null);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -362,8 +365,30 @@ export function ReviewQueue() {
     );
   };
 
+  {
+    /* ADM-AI-09 counter mapping: identificadas/processadas/progresso/lotes com erros = ExtractForm counters (chunks/total_batches/completed_batches/failed_batches/status); válidas/publicáveis = saved_pending (pending review); possíveis duplicidades = duplicate_flagged_count / counts.duplicates; incompletas = counts.incomplete; campos que necessitam revisão = per-item review_evidence.reasons + missing_fields in ReviewRow. */
+  }
+  const chipBase =
+    "inline-flex items-center rounded-full border border-line bg-canvas px-3 py-1 text-[14px] text-fg-muted";
+
   return (
     <section className="mt-6">
+      {reviewCounts ? (
+        <div className="mb-4 flex flex-wrap gap-2" aria-label="Resumo da revisão">
+          <span className={chipBase}>Pendentes: {reviewCounts.pending}</span>
+          <span className={chipBase}>Precisam revisão: {reviewCounts.needs_review}</span>
+          <span
+            className={
+              reviewCounts.duplicates > 0
+                ? "inline-flex items-center rounded-full border border-warning bg-[rgba(250,204,21,0.08)] px-3 py-1 text-[14px] text-warning-soft"
+                : chipBase
+            }
+          >
+            Duplicatas sinalizadas: {reviewCounts.duplicates}
+          </span>
+          <span className={chipBase}>Incompletas: {reviewCounts.incomplete}</span>
+        </div>
+      ) : null}
       <div
         role="tablist"
         aria-label="Status das vagas"

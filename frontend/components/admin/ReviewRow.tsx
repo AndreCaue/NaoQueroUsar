@@ -35,6 +35,26 @@ const STATUS_LABELS: Record<JobAdmin["status"], string> = {
   invalid: "Inválida",
 };
 
+const FIELD_LABELS: Record<string, string> = {
+  title: "título",
+  company: "empresa",
+  city: "cidade",
+  contact_phone: "telefone",
+  contact_email: "e-mail",
+  salary: "salário",
+  activities: "atividades",
+  requirements: "requisitos",
+  benefits: "benefícios",
+};
+
+function fieldLabel(field: string): string {
+  return FIELD_LABELS[field] ?? field;
+}
+
+function candidateStatusLabel(status: string): string {
+  return STATUS_LABELS[status as JobAdmin["status"]] ?? status;
+}
+
 const secondaryButton =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line-strong px-4 text-sm text-fg transition-colors hover:border-accent hover:text-accent-soft disabled:opacity-50 disabled:cursor-not-allowed";
 
@@ -65,6 +85,10 @@ export function ReviewRow({
   };
 
   const statusLabel = STATUS_LABELS[job.status];
+  const duplicate = job.review_evidence?.duplicate ?? null;
+  const reviewReasons = job.review_evidence?.reasons ?? [];
+  const missingFields = job.review_evidence?.missing_fields ?? [];
+  const showReviewReason = reviewReasons.length > 0;
   const socialLabel =
     socialStatus && ["scheduled", "publishing", "published", "failed"].includes(socialStatus.status)
       ? socialStatus.status_label
@@ -75,6 +99,8 @@ export function ReviewRow({
       : socialStatus?.status === "published"
         ? "border-accent bg-[rgba(139,92,246,0.12)] text-fg"
         : "border-accent/40 bg-[rgba(139,92,246,0.08)] text-fg";
+  const duplicateBadgeLabel =
+    duplicate?.duplicate_type === "exact" ? "Duplicata exata" : "Possível duplicata";
 
   return (
     <article
@@ -88,6 +114,11 @@ export function ReviewRow({
           {job.title}
         </h2>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {duplicate ? (
+            <span className="rounded-full border border-warning bg-[rgba(250,204,21,0.10)] px-3 py-1 text-[14px] text-warning-soft">
+              {duplicateBadgeLabel}
+            </span>
+          ) : null}
           {socialLabel ? (
             <span className={`rounded-full border px-3 py-1 text-[14px] ${socialClass}`}>
               {socialLabel}
@@ -130,9 +161,99 @@ export function ReviewRow({
       ) : null}
 
       {job.source_snippet ? (
-        <p className="text-[12px] text-fg-muted line-clamp-2 mt-1">
+        <p className="text-[12px] text-fg-muted line-clamp-2 mt-1 [overflow-wrap:anywhere]">
           <strong>Trecho:</strong> {job.source_snippet}
         </p>
+      ) : null}
+
+      {showReviewReason ? (
+        <div className="rounded-lg border border-line bg-canvas p-3 text-[14px] [overflow-wrap:anywhere]">
+          <p className="font-semibold text-fg">Motivo da revisão:</p>
+          <div className="mt-1 space-y-1 text-fg-muted">
+            {reviewReasons.map((reason, index) => (
+              <p key={`${index}-${reason}`}>{reason}</p>
+            ))}
+          </div>
+          {missingFields.length > 0 ? (
+            <div className="mt-3">
+              <p className="font-semibold text-fg">Campos que precisam revisão:</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {missingFields.map((field) => (
+                  <span
+                    key={field}
+                    className="inline-flex items-center rounded-full border border-line-strong bg-surface px-3 py-1 text-[12px] text-fg-muted"
+                  >
+                    {fieldLabel(field)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {duplicate ? (
+        <details className="rounded-lg border border-line bg-canvas p-3 text-[14px]">
+          <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60">
+            Ver detalhes da duplicata
+          </summary>
+          <div className="mt-3 space-y-3 text-fg-muted [overflow-wrap:anywhere]">
+            <p>
+              <span className="font-semibold text-fg">Motivo:</span> {duplicate.reason}
+            </p>
+            {duplicate.matched_fields.length > 0 ? (
+              <p>
+                <span className="font-semibold text-fg">Campos coincidentes:</span>{" "}
+                {duplicate.matched_fields.map(fieldLabel).join(", ")}
+              </p>
+            ) : null}
+            {duplicate.score > 0 ? (
+              <p>
+                <span className="font-semibold text-fg">Pontuação:</span> {duplicate.score.toFixed(2)}
+              </p>
+            ) : null}
+            <div>
+              <p className="font-semibold text-fg">Candidatas encontradas</p>
+              {duplicate.candidates.length > 0 ? (
+                <ul className="mt-2 space-y-2">
+                  {duplicate.candidates.slice(0, 3).map((candidate, index) => {
+                    const publicHref =
+                      candidate.public_url ?? `/job/${candidate.job_id}`;
+                    const isPublished = candidate.status === "published";
+                    return (
+                      <li
+                        key={`${candidate.job_id}-${index}`}
+                        className="rounded-lg border border-line-strong bg-surface p-3"
+                      >
+                        <p className="font-semibold text-fg">{candidate.title || "Vaga sem título"}</p>
+                        <p className="mt-1">
+                          {candidate.company?.trim() || "Empresa não informada"}
+                          {candidate.city ? ` • ${cityLabel(candidate.city)}` : ""}
+                        </p>
+                        <p className="mt-1">
+                          Status: {candidateStatusLabel(candidate.status)}
+                          {candidate.created_at ? ` • ${formatDateBR(candidate.created_at)}` : ""}
+                        </p>
+                        {isPublished ? (
+                          <a
+                            href={publicHref}
+                            className="mt-2 inline-flex min-h-11 items-center text-accent-soft underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+                          >
+                            Ver vaga publicada
+                          </a>
+                        ) : (
+                          <p className="mt-2">Vaga não publicada</p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="mt-2">Nenhuma candidata para exibir.</p>
+              )}
+            </div>
+          </div>
+        </details>
       ) : null}
 
       <div className="mt-auto flex flex-wrap gap-2 pt-1">
