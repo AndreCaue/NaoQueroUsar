@@ -127,12 +127,12 @@ async def test_extract_and_map_intent_maps_coherent_candidate_deterministically(
     contract = await extract_and_map_intent("dev pleno SP remoto", _Settings(), client=fake)
 
     assert isinstance(contract, IntentContract)
-    # CR-01: raw text contains conflicting supported city signals (SP vs Remoto) ->
-    # deterministic mapper must not apply either city.
+    # SP is outside the 4-city whitelist and remoto is outside regional coverage
     assert contract.applied_params.city is None
+    assert contract.applied_params.cities == []
     city_fs = _status(contract, "city")
     assert city_fs.status == "ignorado"
-    assert city_fs.reason_code == "conflict_resolved"
+    assert city_fs.reason_code in {"not_in_whitelist", "remote_outside_coverage"}
     assert contract.applied_params.q is not None and contract.applied_params.q.strip() != ""
     statuses = {fs.status for fs in contract.field_statuses}
     assert "aplicado" in statuses or "aproximado" in statuses

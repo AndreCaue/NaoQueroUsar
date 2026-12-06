@@ -1,9 +1,9 @@
-"""Deterministic, server-authoritative intent mapping (INT-03, D-01..D-12,D-15).
+"""Deterministic, server-authoritative intent mapping (INT-03, Phase 42 D-01..D-16).
 
 LLM output is treated as an untrusted candidate ("understood" proposal). This
 module computes the final contract: normalized understood intent, per-field
 statuses (aplicado/ignorado/aproximado + reason), and safe `applied_params`
-compatible with public search (`list_published(q, city, sort)`).
+with structured `SearchCriteria` (zero LLM SQL).
 """
 
 from __future__ import annotations
@@ -13,18 +13,44 @@ import unicodedata
 from typing import Any
 
 from app.services.cities import resolve_city
+from app.services.extraction.semantic import (
+    _KMIL_RE,
+    _RANGE_RE,
+    _extract_amounts_from_ambiguous,
+    _fold,
+    _parse_brl_number,
+)
 from app.services.intent.schema import (
     AppliedParams,
+    BenefitCode,
+    ContractType,
+    CriterionMode,
+    ExperienceCriteria,
     FieldAssessment,
     FieldStatus,
+    GroupCriteria,
     IntentContract,
     IntentLLMOutput,
     IntentSalary,
+    SalaryCriteria,
+    SalaryOp,
+    SearchCriteria,
     UnderstoodIntent,
+    WorkMode,
 )
 
 
-_ALL_FIELDS = ("q", "city", "salary", "work_mode", "contract_type", "seniority", "sort")
+_ALL_FIELDS = (
+    "q",
+    "city",
+    "salary",
+    "work_mode",
+    "contract_type",
+    "benefits",
+    "experience",
+    "seniority",
+    "sort",
+)
 
 _SORT_RECENT_RE = re.compile(r"\b(mais\s+recentes?|recentes?|mais\s+novas?|novas?)\b", re.IGNORECASE)
 _SORT_OLD_RE = re.compile(r"\b(mais\s+antigas?|antigas?|mais\s+velhas?|velhas?)\b", re.IGNORECASE)
@@ -39,6 +65,7 @@ _RAW_TEXT_CITY_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
         (
             re.compile(r"\bsanta\s+barbara\s+d\s*['\u2019]?\s*oeste\b"),
             re.compile(r"\bsanta\s+barbara\s+doeste\b"),
+            re.compile(r"\bsanta\s+barbara\b"),
         ),
     ),
     ("Sumaré", (re.compile(r"\bsumare\b"),)),
@@ -48,6 +75,39 @@ _REMOTE_TEXT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bremoto\b"),
     re.compile(r"\bhome[\s-]?office\b"),
     re.compile(r"\btrabalho\s+remoto\b"),
+)
+
+_NEARBY_TEXT_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bperto\s+de\s+casa\b"),
+    re.compile(r"\bproximo\s+a\s+mim\b"),
+    re.compile(r"\bna\s+minha\s+regiao\b"),
+)
+
+_BENEFIT_ALIASES: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
+    (BenefitCode.VT.value, (re.compile(r"\bvt\b"), re.compile(r"\bvale[\s-]?transporte\b"))),
+    (BenefitCode.VR.value, (re.compile(r"\bvr\b"), re.compile(r"\bvale[\s-]?refeicao\b"))),
+    (BenefitCode.VA.value, (re.compile(r"\bva\b"), re.compile(r"\bvale[\s-]?alimentacao\b"))),
+    (
+        BenefitCode.PLANO_SAUDE.value,
+        (
+            re.compile(r"\bplano\s+de\s+saude\b"),
+            re.compile(r"\bconvenio\s+medico\b"),
+            re.compile(r"\bassistencia\s+medica\b"),
+            re.compile(r"\bplano_saude\b"),
+        ),
+    ),
+    (
+        BenefitCode.ODONTO.value,
+        (
+            re.compile(r"\bodonto\b"),
+            re.compile(r"\bplano\s+odontologico\b"),
+            re.compile(r"\bconvenio\s+odonto\b"),
+        ),
+    ),
+)
+
+_NO_EXPERIENCE_RE = re.compile(
+    r"\b(sem\s+experiencia|primeiro\s+emprego|nao\s+exige\s+experiencia|sem\s+exp)\b"
 )
 
 SUPPORTED_CITIES_PTBR = "Americana, Nova Odessa, Santa Bárbara d'Oeste, Sumaré"
@@ -63,19 +123,11 @@ def _normalize_whitespace(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip()
 
 
-def _has_explicit_sort_recent(text: str) -> bool:
-    return bool(_SORT_RECENT_RE.search(text or ""))
-
-
-def _has_explicit_sort_old(text: str) -> bool:
-    return bool(_SORT_OLD_RE.search(text or ""))
-
-
 def _detect_explicit_sort(raw_text: str) -> tuple[str | None, str | None]:
     """Return (sort, conflict_reason_code_or_none) based on explicit signals only."""
     text = raw_text or ""
-    recent = _has_explicit_sort_recent(text)
-    old = _has_explicit_sort_old(text)
+    recent = bool(_SORT_RECENT_RE.search(text))
+    old = bool(_SORT_OLD_RE.search(text))
     if recent and old:
         return None, "conflict_resolved"
     if old:
@@ -92,50 +144,46 @@ def _is_remote_text(value: str | None) -> bool:
     return any(pattern.search(normalized) for pattern in _REMOTE_TEXT_PATTERNS)
 
 
-def _detect_city_from_raw_text(raw_text: str) -> tuple[str | None, str]:
-    """Detect unambiguous 4-city whitelist mentions from raw text (accent-insensitive)."""
+def _is_nearby_text(value: str | None) -> bool:
+    normalized = _strip_accents_lower(value or "")
+    if not normalized.strip():
+        return False
+    return any(pattern.search(normalized) for pattern in _NEARBY_TEXT_PATTERNS)
+
+
+def _resolve_city_token(token: str | None) -> tuple[str | None, str]:
+    """Resolve a single city candidate against the 4-city whitelist."""
+    if not token or not str(token).strip():
+        return None, "missing"
+    raw_val = _normalize_whitespace(str(token))
+    norm = _strip_accents_lower(raw_val)
+    if norm in {"home office", "home-office", "trabalho remoto", "remoto"} or _is_remote_text(raw_val):
+        return None, "remote_outside_coverage"
+    if _is_nearby_text(raw_val):
+        return None, "not_in_whitelist"
+    if norm in {"hibrido", "presencial"}:
+        return None, "not_in_whitelist"
+
+    resolved = resolve_city(raw_val)
+    if resolved:
+        return resolved, "normalized"
+    # Safe Santa Bárbara shorthand (e.g. "Santa Bárbara" without "d'Oeste")
+    if norm in {"santa barbara", "sta barbara"}:
+        return resolve_city("santa barbara d'oeste"), "normalized"
+    return None, "not_in_whitelist"
+
+
+def _detect_cities_from_raw_text(raw_text: str) -> list[str]:
+    """Detect all 4-city whitelist mentions from raw text (accent-insensitive, order-preserving)."""
     normalized = _strip_accents_lower(raw_text or "")
     if not normalized.strip():
-        return None, "missing"
-
+        return []
     matches: list[str] = []
     for canonical, patterns in _RAW_TEXT_CITY_PATTERNS:
         if any(pattern.search(normalized) for pattern in patterns):
-            matches.append(canonical)
-
-    distinct = list(dict.fromkeys(matches))
-    if len(distinct) == 1:
-        return distinct[0], "normalized"
-    if len(distinct) > 1:
-        return None, "conflict_resolved"
-    return None, "missing"
-
-
-def _resolve_city_safe(raw_city: str | None, raw_text: str = "") -> tuple[str | None, str]:
-    """Resolve city via 4-city whitelist/obvious-safe mentions. Returns (applied, reason_code)."""
-    # Explicit candidate first
-    if raw_city:
-        normalized = _normalize_whitespace(raw_city).lower()
-        # Remote/home-office is outside regional coverage and must never become a city filter (D-06/D-12).
-        if normalized in {"home office", "home-office", "trabalho remoto", "remoto"} or _is_remote_text(raw_city):
-            return None, "remote_outside_coverage"
-        # reject clear non-city modalities
-        if normalized in {"hibrido", "híbrido", "presencial"}:
-            return None, "not_in_whitelist"
-
-        resolved = resolve_city(raw_city)
-        if resolved:
-            return resolved, "normalized"
-        return None, "not_in_whitelist"
-
-    # Fallback: deterministic 4-city whitelist detection in raw text when candidate absent
-    detected, reason = _detect_city_from_raw_text(raw_text)
-    if detected is not None:
-        return detected, reason
-    # If raw text only mentions remote-like terms and no supported city, do not apply city filter.
-    if reason == "missing" and _is_remote_text(raw_text):
-        return None, "remote_outside_coverage"
-    return detected, reason
+            if canonical not in matches:
+                matches.append(canonical)
+    return matches
 
 
 def _clean_q_terms(q: str | None) -> str | None:
@@ -148,66 +196,13 @@ def _clean_q_terms(q: str | None) -> str | None:
     filtered: list[str] = []
     for tok in tokens:
         key = _strip_accents_lower(tok)
-        # drop generic isolated noise terms
         if key in _GENERIC_Q_TERMS:
             continue
-        # avoid polluting with standalone salary-like numeric tokens
         if re.fullmatch(r"r?\$?\d+([.,]\d+)?k?", key):
-            # keep if mixed with letters? fullmatch means purely numeric-ish
             continue
         filtered.append(tok)
     result = _normalize_whitespace(" ".join(filtered))
     return result or None
-
-
-def _collect_native_approx_terms(candidate: IntentLLMOutput) -> list[str]:
-    terms: list[str] = []
-    if candidate.seniority and (candidate.seniority.value or candidate.seniority.raw):
-        val = (candidate.seniority.value.value if candidate.seniority and candidate.seniority.value else None) or (
-            candidate.seniority.raw if candidate.seniority else None
-        )
-        if val:
-            terms.append(str(val))
-    if candidate.contract_type and (candidate.contract_type.value or candidate.contract_type.raw):
-        val = (candidate.contract_type.value.value if candidate.contract_type and candidate.contract_type.value else None) or (
-            candidate.contract_type.raw if candidate.contract_type else None
-        )
-        if val:
-            terms.append(str(val))
-    if candidate.work_mode and (candidate.work_mode.value or candidate.work_mode.raw):
-        # only textual approximation when useful and not already represented as applied city
-        val = (candidate.work_mode.value.value if candidate.work_mode and candidate.work_mode.value else None) or (
-            candidate.work_mode.raw if candidate.work_mode else None
-        )
-        if val and _strip_accents_lower(str(val)) not in {"remoto", "home office", "home-office", "trabalho remoto"}:
-            terms.append(str(val))
-    # dedupe case-insensitively preserving order
-    seen: set[str] = set()
-    out: list[str] = []
-    for t in terms:
-        k = _strip_accents_lower(_normalize_whitespace(str(t)))
-        if not k or k in seen:
-            continue
-        seen.add(k)
-        out.append(_normalize_whitespace(str(t)))
-    return out
-
-
-def _compose_q(candidate: IntentLLMOutput, approx_terms: list[str]) -> str | None:
-    base = _clean_q_terms(candidate.q)
-    parts: list[str] = []
-    if base:
-        parts.extend(base.split(" "))
-    existing = {_strip_accents_lower(p) for p in parts}
-    for term in approx_terms:
-        for tok in _normalize_whitespace(term).split(" "):
-            k = _strip_accents_lower(tok)
-            if not k or k in existing or k in _GENERIC_Q_TERMS:
-                continue
-            parts.append(tok)
-            existing.add(k)
-    result = _clean_q_terms(" ".join(parts)) if parts else None
-    return result
 
 
 def _build_field_status(
@@ -223,24 +218,123 @@ def _build_field_status(
         field=field,
         understood=understood,
         applied=applied,
-        status=status_value,  # pydantic will coerce to Enum
+        status=status_value,
         reason_code=reason_code,
         reason=reason,
     )
 
 
+def _infer_mode_from_text(folded_text: str, terms: list[str], default: CriterionMode) -> CriterionMode:
+    """Reinforce CriterionMode using deterministic pt-BR negation/preference cues."""
+    if not folded_text:
+        return default
+    for term in terms:
+        t = _fold(term)
+        if not t:
+            continue
+        escaped = re.escape(t)
+        if re.search(rf"\b(nao\s+quero|sem|exceto|menos|dispenso)\s+(?:\w+\s+){{0,2}}{escaped}\b", folded_text):
+            return CriterionMode.EXCLUDED
+        if re.search(rf"\b(prefiro|de\s+preferencia|se\s+possivel|seria\s+bom|desejavel)\s+(?:\w+\s+){{0,2}}{escaped}\b", folded_text):
+            return CriterionMode.PREFERRED
+    return default
+
+
+def _parse_salary_criteria(candidate: IntentLLMOutput, raw_text: str) -> tuple[SalaryCriteria | None, IntentSalary | None]:
+    sal = candidate.salary
+    sal_raw = sal.raw if sal and sal.raw else ""
+    folded_sal = _fold(sal_raw or raw_text)
+    folded_all = _fold(raw_text)
+
+    min_val: float | None = float(sal.min) if sal and sal.min is not None else None
+    max_val: float | None = float(sal.max) if sal and sal.max is not None else None
+
+    if min_val is None and max_val is None and sal_raw:
+        m_range = _RANGE_RE.match(sal_raw)
+        if m_range:
+            a = _parse_brl_number(m_range.group("a"))
+            b = _parse_brl_number(m_range.group("b"))
+            if a is not None and b is not None:
+                min_val, max_val = float(min(a, b)), float(max(a, b))
+        else:
+            amounts = _extract_amounts_from_ambiguous(sal_raw)
+            if len(amounts) >= 2:
+                min_val, max_val = float(min(amounts[0], amounts[1])), float(max(amounts[0], amounts[1]))
+            elif len(amounts) == 1:
+                amt = float(amounts[0])
+                if re.search(r"\b(ate|no\s+maximo|maximo\s+de|abaixo\s+de|menos\s+de)\b", folded_sal):
+                    max_val = amt
+                else:
+                    min_val = amt
+
+    if min_val is None and max_val is None:
+        return None, sal
+
+    # Determine operators strictly (> vs >=, < vs <=)
+    min_op = sal.min_op if sal and sal.min_op else None
+    max_op = sal.max_op if sal and sal.max_op else None
+
+    if min_val is not None and min_op is None:
+        if re.search(r"\b(acima\s+de|mais\s+de|maior\s+que|superior\s+a)\b", folded_sal):
+            min_op = SalaryOp.GT
+        elif re.search(r"\b(a\s+partir\s+de|pelo\s+menos|no\s+minimo|minimo\s+de)\b", folded_sal):
+            min_op = SalaryOp.GTE
+        else:
+            min_op = SalaryOp.GTE
+
+    if max_val is not None and max_op is None:
+        if re.search(r"\b(abaixo\s+de|menos\s+de|menor\s+que)\b", folded_sal):
+            max_op = SalaryOp.LT
+        else:
+            max_op = SalaryOp.LTE
+
+    mode = sal.mode if sal and sal.mode else CriterionMode.REQUIRED
+    if re.search(r"\b(prefiro|se\s+possivel|seria\s+bom|desejavel)\b[^.,;]{0,25}(salario|r\$|\d+\s*(?:mil|k)|acima|partir)", folded_all):
+        mode = CriterionMode.PREFERRED
+
+    understood_sal = IntentSalary(
+        min=min_val,
+        max=max_val,
+        currency=(sal.currency if sal and sal.currency else "BRL"),
+        min_op=min_op,
+        max_op=max_op,
+        mode=mode,
+        raw=sal_raw or None,
+    )
+    criteria_sal = SalaryCriteria(
+        min_amount=min_val,
+        max_amount=max_val,
+        min_op=min_op,
+        max_op=max_op,
+        mode=mode,
+    )
+    return criteria_sal, understood_sal
+
+
+def _add_to_group(group: GroupCriteria, value: str, mode: CriterionMode) -> None:
+    target = getattr(group, mode.value)
+    if value not in target:
+        target.append(value)
+
+
+def _normalize_benefit_code(item: Any) -> str | None:
+    val = getattr(item, "value", None)
+    if val is not None:
+        return val.value if hasattr(val, "value") else str(val)
+    raw_val = getattr(item, "raw", None)
+    if not raw_val:
+        return None
+    folded = _fold(str(raw_val))
+    for code, patterns in _BENEFIT_ALIASES:
+        if any(p.search(folded) for p in patterns):
+            return code
+    return None
+
+
 def build_empty_intent(raw_text: str | None = None, reason_code: str = "empty_input") -> IntentContract:
     """Return a valid empty/clear intent contract with no applied filters (D-15)."""
-    understood = UnderstoodIntent(
-        q=None,
-        city=None,
-        salary=None,
-        work_mode=None,
-        contract_type=None,
-        seniority=None,
-        sort=None,
-    )
-    applied_params = AppliedParams(q=None, city=None, sort=None)
+    understood = UnderstoodIntent()
+    applied_params = AppliedParams(q=None, city=None, cities=[], sort=None, criteria=None)
     reason = "Nenhum parâmetro extraível informado."
     statuses = [
         _build_field_status(
@@ -263,26 +357,34 @@ def build_empty_intent(raw_text: str | None = None, reason_code: str = "empty_in
 
 
 def map_intent(candidate: IntentLLMOutput, raw_text: str = "") -> IntentContract:
-    """Deterministically normalize/map candidate intent to safe applied params."""
-    # ----- UNDERSTOOD (safe mirror, no invention) -----
-    understood_salary = candidate.salary
+    """Deterministically normalize/map candidate intent to safe applied params + SearchCriteria."""
+    raw = raw_text or ""
+    folded_raw = _fold(raw)
+
     understood = UnderstoodIntent(
         q=_clean_q_terms(candidate.q),
         city=candidate.city.strip() if isinstance(candidate.city, str) and candidate.city.strip() else candidate.city,
-        salary=understood_salary,
+        cities=candidate.cities,
+        salary=candidate.salary,
         work_mode=candidate.work_mode,
+        work_modes=candidate.work_modes,
         contract_type=candidate.contract_type,
+        contract_types=candidate.contract_types,
+        benefits=candidate.benefits,
+        experience=candidate.experience,
         seniority=candidate.seniority,
+        schedule=candidate.schedule,
+        education=candidate.education,
+        cnh=candidate.cnh,
+        neighborhood=candidate.neighborhood,
         sort=candidate.sort,
     )
 
     statuses: list[FieldAssessment] = []
     limitations: list[str] = []
-    raw = raw_text or ""
 
-    # ----- SORT (explicit only, D-06/D-07) -----
+    # ----- SORT (explicit only) -----
     explicit_sort, sort_conflict = _detect_explicit_sort(raw)
-    # If candidate provided sort but text has no explicit signal, do not trust as applied preference.
     if sort_conflict:
         applied_sort = None
         sort_status = FieldStatus.IGNORADO
@@ -293,7 +395,7 @@ def map_intent(candidate: IntentLLMOutput, raw_text: str = "") -> IntentContract
         sort_status = FieldStatus.APLICADO
         sort_reason_code = "normalized"
         sort_reason = "Ordenação explícita aplicada com segurança."
-        understood.sort = explicit_sort  # reflect explicit understood/applied intent
+        understood.sort = explicit_sort
     else:
         applied_sort = None
         sort_status = FieldStatus.IGNORADO
@@ -303,7 +405,7 @@ def map_intent(candidate: IntentLLMOutput, raw_text: str = "") -> IntentContract
     statuses.append(
         _build_field_status(
             "sort",
-            understood.sort if explicit_sort or sort_conflict else (candidate.sort if candidate.sort is None else None),
+            understood.sort if explicit_sort or sort_conflict else None,
             applied_sort,
             sort_status,
             sort_reason_code,
@@ -311,126 +413,82 @@ def map_intent(candidate: IntentLLMOutput, raw_text: str = "") -> IntentContract
         )
     )
 
-    # ----- CITY (whitelist only, D-05) -----
-    normalized_raw = _strip_accents_lower(raw)
-    raw_detected_city, raw_city_reason = _detect_city_from_raw_text(raw)
-    candidate_city_present = bool(candidate.city and str(candidate.city).strip())
-    resolved_candidate_city, resolved_candidate_reason = _resolve_city_safe(candidate.city, raw)
+    # ----- CITIES (4-city whitelist, multi-city OR supported per D-04/D-16) -----
+    valid_cities: list[str] = []
+    rejected_reasons: list[str] = []
 
-    has_supported_raw_signal = raw_city_reason in {"normalized", "conflict_resolved"} or raw_detected_city is not None
-    has_nl_conflict_sep = bool(re.search(r"\b(ou|or|vs)\b", normalized_raw))
-    supported_city_sep_pattern = (
-        r"americana|nova\s+odessa|sumare|santa\s+barbara\s+d\s*['\u2019]?\s*oeste|santa\s+barbara\s+doeste"
-    )
-    has_slash_city_alt = bool(
-        re.search(
-            rf"(\b(?:{supported_city_sep_pattern})\b\s*/|/\s*\b(?:{supported_city_sep_pattern})\b)",
-            normalized_raw,
-        )
-    )
-    has_conflict_sep = has_nl_conflict_sep or has_slash_city_alt
+    candidate_city_tokens: list[str] = []
+    if candidate.cities:
+        candidate_city_tokens.extend(c for c in candidate.cities if c and str(c).strip())
+    if candidate.city and str(candidate.city).strip():
+        candidate_city_tokens.append(candidate.city)
 
-    def _segment_has_supported_city(segment: str) -> bool:
-        return any(pattern.search(segment) for _, patterns in _RAW_TEXT_CITY_PATTERNS for pattern in patterns)
+    for tok in candidate_city_tokens:
+        canon, reason_c = _resolve_city_token(tok)
+        if canon:
+            if canon not in valid_cities:
+                valid_cities.append(canon)
+        elif reason_c != "missing":
+            rejected_reasons.append(reason_c)
 
-    non_whitelist_raw_conflict = False
-    if has_supported_raw_signal and has_conflict_sep:
-        if candidate_city_present and resolved_candidate_reason == "not_in_whitelist":
-            cand_norm = _strip_accents_lower(_normalize_whitespace(str(candidate.city)))
-            if cand_norm and cand_norm in normalized_raw:
-                non_whitelist_raw_conflict = True
-        if not non_whitelist_raw_conflict:
-            split_pattern = r"\b(?:ou|or|vs)\b|/" if has_slash_city_alt else r"\b(?:ou|or|vs)\b"
-            segments = [s.strip() for s in re.split(split_pattern, normalized_raw) if s.strip()]
-            supported_flags = [_segment_has_supported_city(seg) for seg in segments]
-            if any(supported_flags) and not all(supported_flags):
-                generic = {
-                    "vaga", "vagas", "emprego", "empregos", "trabalho", "trabalhos",
-                    "em", "no", "na", "para", "de", "do", "da", "e", "com",
-                    "area", "oportunidade", "oportunidades",
-                }
-                for seg, is_sup in zip(segments, supported_flags):
-                    if is_sup:
-                        continue
-                    tokens = [
-                        t
-                        for t in re.findall(r"[a-z]+", seg)
-                        if t not in generic and len(t) >= 3
-                    ]
-                    if tokens:
-                        non_whitelist_raw_conflict = True
-                        break
+    raw_cities = _detect_cities_from_raw_text(raw)
+    for rc in raw_cities:
+        if rc not in valid_cities:
+            valid_cities.append(rc)
 
-    if raw_city_reason == "conflict_resolved" or non_whitelist_raw_conflict:
+    if _is_remote_text(raw):
+        rejected_reasons.append("remote_outside_coverage")
+    if _is_nearby_text(raw):
+        rejected_reasons.append("not_in_whitelist")
+
+    if len(valid_cities) == 1:
+        applied_city: str | None = valid_cities[0]
+        city_status = FieldStatus.APLICADO
+        city_reason_code = "normalized"
+        city_reason = "Cidade normalizada e aplicada via whitelist segura."
+    elif len(valid_cities) >= 2:
         applied_city = None
-        city_status = FieldStatus.IGNORADO
-        city_reason_code = "conflict_resolved"
-        city_reason = "Múltiplas cidades incompatíveis; nenhuma cidade aplicada."
-    elif raw_detected_city and resolved_candidate_city and raw_detected_city != resolved_candidate_city:
-        applied_city = None
-        city_status = FieldStatus.IGNORADO
-        city_reason_code = "conflict_resolved"
-        city_reason = "Múltiplas cidades incompatíveis; nenhuma cidade aplicada."
+        city_status = FieldStatus.APLICADO
+        city_reason_code = "multi_city_or"
+        city_reason = f"Cidades aplicadas (alternativa OU): {', '.join(valid_cities)}."
     else:
-        applied_city, city_reason_code = resolved_candidate_city, resolved_candidate_reason
-        if applied_city:
-            city_status = FieldStatus.APLICADO
-            if not candidate_city_present and city_reason_code == "normalized":
-                city_reason = "Cidade detectada no texto e aplicada com segurança via whitelist."
-            elif city_reason_code == "normalized":
-                city_reason = "Cidade normalizada e aplicada via whitelist segura."
-            else:
-                city_reason = "Cidade aplicada via whitelist segura."
+        applied_city = None
+        city_status = FieldStatus.IGNORADO
+        if "remote_outside_coverage" in rejected_reasons:
+            city_reason_code = "remote_outside_coverage"
+            city_reason = (
+                "Modalidade 'Remoto' fora da cobertura regional atual; não aplicada como cidade. "
+                f"Cidades suportadas: {SUPPORTED_CITIES_PTBR}."
+            )
+            limitations.append("remote_outside_coverage")
+        elif "not_in_whitelist" in rejected_reasons:
+            city_reason_code = "not_in_whitelist"
+            city_reason = (
+                "Cidade ou localização fora da whitelist regional; não aplicada. "
+                f"Cidades suportadas: {SUPPORTED_CITIES_PTBR}."
+            )
+            limitations.append("not_in_whitelist")
         else:
-            if city_reason_code == "remote_outside_coverage":
-                city_status = FieldStatus.IGNORADO
-                city_reason = (
-                    "Cidade 'Remoto' fora da cobertura regional atual; não aplicada. "
-                    f"Cidades suportadas: {SUPPORTED_CITIES_PTBR}."
-                )
-            elif city_reason_code == "not_in_whitelist":
-                city_status = FieldStatus.IGNORADO
-                city_reason = (
-                    "Cidade fora da whitelist regional; não aplicada. "
-                    f"Cidades suportadas: {SUPPORTED_CITIES_PTBR}."
-                )
-            elif city_reason_code == "conflict_resolved":
-                city_status = FieldStatus.IGNORADO
-                city_reason = "Múltiplas cidades incompatíveis; nenhuma cidade aplicada."
-            elif city_reason_code == "missing":
-                city_status = FieldStatus.IGNORADO
-                city_reason = "Cidade não informada; nenhum filtro de cidade aplicado."
-            else:
-                city_status = FieldStatus.IGNORADO
-                city_reason = "Cidade não pôde ser aplicada com segurança."
+            city_reason_code = "missing"
+            city_reason = "Cidade não informada; nenhum filtro de cidade aplicado."
 
     statuses.append(
         _build_field_status(
             "city",
-            candidate.city,
-            applied_city,
+            candidate.cities or candidate.city,
+            valid_cities if len(valid_cities) >= 2 else applied_city,
             city_status,
-            city_reason_code if not (not applied_city and city_reason_code == "normalized") else "missing",
+            city_reason_code,
             city_reason,
         )
     )
 
-    # ----- NON-NATIVE FIELDS / Q COMPOSITION (D-01,D-08,D-10,D-12) -----
-    approx_terms = _collect_native_approx_terms(candidate)
-    # work_mode 'remoto' mapped to city already counts as applied for city; avoid duplicate textual noise
-    if applied_city == "Remoto":
-        approx_terms = [t for t in approx_terms if _strip_accents_lower(t) not in {"remoto", "home office", "home-office", "trabalho remoto"}]
-
-    applied_q = _compose_q(candidate, approx_terms)
-    # q field status
+    # ----- Q (clean role/keywords only, no dumping structured criteria into q) -----
+    applied_q = _clean_q_terms(candidate.q)
     if applied_q:
-        q_reason_code = "normalized"
-        # if differs from understood/contains approximations, still applied as text search
         q_status = FieldStatus.APLICADO
+        q_reason_code = "normalized"
         q_reason = "Termo de busca textual normalizado e aplicado."
-        if approx_terms and (candidate.q is None or _clean_q_terms(candidate.q) != applied_q):
-            q_reason_code = "normalized"
-            q_reason = "Termo de busca textual composto/normalizado e aplicado."
     else:
         q_status = FieldStatus.IGNORADO
         q_reason_code = "missing"
@@ -439,22 +497,25 @@ def map_intent(candidate: IntentLLMOutput, raw_text: str = "") -> IntentContract
         _build_field_status("q", understood.q or candidate.q, applied_q, q_status, q_reason_code, q_reason)
     )
 
-    # salary: understood structured but never applied as structured filter
-    if candidate.salary and (candidate.salary.min is not None or candidate.salary.max is not None):
-        # normalize currency default BRL in understood representation
-        sal = candidate.salary
-        understood.salary = IntentSalary(min=sal.min, max=sal.max, currency=sal.currency or "BRL")
+    # ----- SALARY (structured operator-aware criteria per D-03) -----
+    salary_criteria, understood_salary = _parse_salary_criteria(candidate, raw)
+    understood.salary = understood_salary
+    if salary_criteria is not None:
+        sal_status = (
+            FieldStatus.APROXIMADO
+            if salary_criteria.mode == CriterionMode.PREFERRED
+            else FieldStatus.APLICADO
+        )
         statuses.append(
             _build_field_status(
                 "salary",
-                understood.salary.model_dump(),
-                None,
-                FieldStatus.IGNORADO,
-                "unsupported_structured_filter",
-                "Faixa salarial entendida, mas não há filtro salarial nativo; não aplicada.",
+                understood_salary.model_dump() if understood_salary else None,
+                salary_criteria.model_dump(),
+                sal_status,
+                "structured_criteria",
+                "Critério salarial estruturado validado e aplicado na avaliação.",
             )
         )
-        limitations.append("unsupported_structured_filter")
     else:
         statuses.append(
             _build_field_status(
@@ -467,106 +528,252 @@ def map_intent(candidate: IntentLLMOutput, raw_text: str = "") -> IntentContract
             )
         )
 
-    # modality/contract/seniority: aproximado if influenced q, else ignorado
-    def _assess_non_native(field_name: str, obj: Any, value_for_understood: Any) -> None:
-        has_signal = False
-        if obj is not None:
-            val = getattr(obj, "value", None)
-            rawv = getattr(obj, "raw", None)
-            has_signal = bool(val or rawv)
-        if not has_signal:
-            statuses.append(
-                _build_field_status(
-                    field_name,
-                    value_for_understood,
-                    None,
-                    FieldStatus.IGNORADO,
-                    "missing",
-                    "Campo não informado.",
-                )
+    # ----- WORK MODES (D-06, D-16: remoto ignored with remote_outside_coverage) -----
+    work_modes_group = GroupCriteria()
+    remote_ignored = False
+    wm_items = list(candidate.work_modes or [])
+    if not wm_items and candidate.work_mode and (candidate.work_mode.value or candidate.work_mode.raw):
+        from app.services.intent.schema import IntentWorkModeItem
+
+        wm_items = [
+            IntentWorkModeItem(
+                value=candidate.work_mode.value,
+                mode=CriterionMode.REQUIRED,
+                raw=candidate.work_mode.raw,
             )
-            return
+        ]
 
-        influenced = False
-        # detect if any of its terms are present in applied_q tokens
-        raw_terms = []
-        if obj is not None:
-            if getattr(obj, "value", None):
-                v = obj.value.value if hasattr(obj.value, "value") else obj.value
-                raw_terms.append(str(v))
-            if getattr(obj, "raw", None):
-                raw_terms.append(str(obj.raw))
-        if applied_q:
-            aq_tokens = set(_strip_accents_lower(applied_q).split())
-            for t in raw_terms:
-                for tok in _normalize_whitespace(str(t)).split(" "):
-                    k = _strip_accents_lower(tok)
-                    if k and k in aq_tokens:
-                        influenced = True
-                        break
-                if influenced:
-                    break
+    for item in wm_items:
+        val_str = item.value.value if item.value else None
+        if not val_str:
+            continue
+        if val_str == WorkMode.REMOTO.value:
+            remote_ignored = True
+            continue
+        mode = _infer_mode_from_text(
+            folded_raw,
+            [val_str, item.raw or ""],
+            item.mode or CriterionMode.REQUIRED,
+        )
+        _add_to_group(work_modes_group, val_str, mode)
 
-        # D-06: Remoto/home-office is outside regional coverage and must never be applied as city.
-        if field_name == "work_mode":
-            raw_terms_norm = {_strip_accents_lower(t) for t in raw_terms}
-            if raw_terms_norm & {"remoto", "home office", "trabalho remoto"}:
-                statuses.append(
-                    _build_field_status(
-                        field_name,
-                        value_for_understood,
-                        None,
-                        FieldStatus.IGNORADO,
-                        "remote_outside_coverage",
-                        "Modalidade remota fora da cobertura regional atual; não aplicada como filtro de cidade. "
-                        f"Cidades suportadas: {SUPPORTED_CITIES_PTBR}.",
-                    )
-                )
-                limitations.append("non_native_fields_limited")
-                return
+    if work_modes_group.required or work_modes_group.preferred or work_modes_group.excluded:
+        wm_status = (
+            FieldStatus.APLICADO
+            if (work_modes_group.required or work_modes_group.excluded)
+            else FieldStatus.APROXIMADO
+        )
+        statuses.append(
+            _build_field_status(
+                "work_mode",
+                [i.model_dump() for i in wm_items] if wm_items else None,
+                work_modes_group.model_dump(),
+                wm_status,
+                "structured_criteria",
+                "Modalidade de trabalho estruturada aplicada.",
+            )
+        )
+    elif remote_ignored or _is_remote_text(raw):
+        statuses.append(
+            _build_field_status(
+                "work_mode",
+                [i.model_dump() for i in wm_items] if wm_items else "remoto",
+                None,
+                FieldStatus.IGNORADO,
+                "remote_outside_coverage",
+                "Modalidade remota fora da cobertura regional atual; não aplicada. "
+                f"Cidades suportadas: {SUPPORTED_CITIES_PTBR}.",
+            )
+        )
+        limitations.append("remote_outside_coverage")
+    else:
+        statuses.append(
+            _build_field_status(
+                "work_mode",
+                None,
+                None,
+                FieldStatus.IGNORADO,
+                "missing",
+                "Modalidade de trabalho não informada.",
+            )
+        )
 
-        if influenced:
+    # ----- CONTRACT TYPES (required OR, preferred, excluded) -----
+    contract_group = GroupCriteria()
+    ct_items = list(candidate.contract_types or [])
+    if not ct_items and candidate.contract_type and (candidate.contract_type.value or candidate.contract_type.raw):
+        from app.services.intent.schema import IntentContractItem
+
+        ct_items = [
+            IntentContractItem(
+                value=candidate.contract_type.value,
+                mode=CriterionMode.REQUIRED,
+                raw=candidate.contract_type.raw,
+            )
+        ]
+
+    for item in ct_items:
+        val_str = item.value.value if item.value else None
+        if not val_str:
+            continue
+        mode = _infer_mode_from_text(
+            folded_raw,
+            [val_str, item.raw or ""],
+            item.mode or CriterionMode.REQUIRED,
+        )
+        _add_to_group(contract_group, val_str, mode)
+
+    if contract_group.required or contract_group.preferred or contract_group.excluded:
+        ct_status = (
+            FieldStatus.APLICADO
+            if (contract_group.required or contract_group.excluded)
+            else FieldStatus.APROXIMADO
+        )
+        statuses.append(
+            _build_field_status(
+                "contract_type",
+                [i.model_dump() for i in ct_items] if ct_items else None,
+                contract_group.model_dump(),
+                ct_status,
+                "structured_criteria",
+                "Tipo de contrato estruturado aplicado.",
+            )
+        )
+    else:
+        statuses.append(
+            _build_field_status(
+                "contract_type",
+                None,
+                None,
+                FieldStatus.IGNORADO,
+                "missing",
+                "Tipo de contrato não informado.",
+            )
+        )
+
+    # ----- BENEFITS (vt, vr, va, plano_saude, odonto) -----
+    benefits_group = GroupCriteria()
+    for item in candidate.benefits or []:
+        code = _normalize_benefit_code(item)
+        if not code:
+            continue
+        mode = _infer_mode_from_text(
+            folded_raw,
+            [code, item.raw or ""],
+            item.mode or CriterionMode.REQUIRED,
+        )
+        _add_to_group(benefits_group, code, mode)
+
+    if benefits_group.required or benefits_group.preferred or benefits_group.excluded:
+        ben_status = (
+            FieldStatus.APLICADO
+            if (benefits_group.required or benefits_group.excluded)
+            else FieldStatus.APROXIMADO
+        )
+        statuses.append(
+            _build_field_status(
+                "benefits",
+                [i.model_dump() for i in (candidate.benefits or [])],
+                benefits_group.model_dump(),
+                ben_status,
+                "structured_criteria",
+                "Benefícios estruturados aplicados na avaliação.",
+            )
+        )
+    else:
+        statuses.append(
+            _build_field_status(
+                "benefits",
+                None,
+                None,
+                FieldStatus.IGNORADO,
+                "missing",
+                "Benefícios não informados.",
+            )
+        )
+
+    # ----- EXPERIENCE (sem experiência / primeiro emprego) -----
+    exp_criteria: ExperienceCriteria | None = None
+    if candidate.experience and candidate.experience.no_experience:
+        exp_mode = _infer_mode_from_text(
+            folded_raw,
+            ["sem experiencia", "primeiro emprego", candidate.experience.raw or ""],
+            candidate.experience.mode or CriterionMode.REQUIRED,
+        )
+        exp_criteria = ExperienceCriteria(no_experience=True, mode=exp_mode)
+    elif _NO_EXPERIENCE_RE.search(folded_raw):
+        exp_mode = _infer_mode_from_text(
+            folded_raw,
+            ["sem experiencia", "primeiro emprego"],
+            CriterionMode.REQUIRED,
+        )
+        exp_criteria = ExperienceCriteria(no_experience=True, mode=exp_mode)
+
+    if exp_criteria is not None:
+        statuses.append(
+            _build_field_status(
+                "experience",
+                candidate.experience.model_dump() if candidate.experience else {"no_experience": True},
+                exp_criteria.model_dump(),
+                FieldStatus.APLICADO if exp_criteria.mode == CriterionMode.REQUIRED else FieldStatus.APROXIMADO,
+                "structured_criteria",
+                "Critério de experiência aplicado na avaliação.",
+            )
+        )
+    else:
+        statuses.append(
+            _build_field_status(
+                "experience",
+                None,
+                None,
+                FieldStatus.IGNORADO,
+                "missing",
+                "Critério de experiência não informado.",
+            )
+        )
+
+    # ----- SENIORITY (legacy informational status) -----
+    if candidate.seniority and (candidate.seniority.value or candidate.seniority.raw):
+        statuses.append(
+            _build_field_status(
+                "seniority",
+                candidate.seniority.model_dump(),
+                None,
+                FieldStatus.IGNORADO,
+                "unsupported_structured_filter",
+                "Senioridade entendida, sem filtro estruturado dedicado.",
+            )
+        )
+    else:
+        statuses.append(
+            _build_field_status(
+                "seniority",
+                None,
+                None,
+                FieldStatus.IGNORADO,
+                "missing",
+                "Senioridade não informada.",
+            )
+        )
+
+    # ----- SOFT TEXTUAL SIGNALS (D-02) -----
+    soft_signals: dict[str, str] = {}
+    for sig_name in ("schedule", "education", "cnh", "neighborhood"):
+        val = getattr(candidate, sig_name, None)
+        if val and str(val).strip():
+            clean_val = _normalize_whitespace(str(val))
+            soft_signals[sig_name] = clean_val
             statuses.append(
                 _build_field_status(
-                    field_name,
-                    value_for_understood,
-                    {"q_terms": [t for t in raw_terms if t]},
+                    sig_name,
+                    clean_val,
+                    clean_val,
                     FieldStatus.APROXIMADO,
-                    "textual_approximation_in_q",
-                    "Campo sem filtro estruturado nativo; usado como aproximação textual em q.",
+                    "soft_signal",
+                    "Sinal complementar usado para ranqueamento aproximado.",
                 )
             )
-            limitations.extend(["non_native_fields_limited", "textual_approximation_in_q"])
-        else:
-            statuses.append(
-                _build_field_status(
-                    field_name,
-                    value_for_understood,
-                    None,
-                    FieldStatus.IGNORADO,
-                    "unsupported_structured_filter",
-                    "Campo sem filtro estruturado nativo; não aplicado.",
-                )
-            )
-            limitations.append("non_native_fields_limited")
 
-    _assess_non_native(
-        "work_mode",
-        candidate.work_mode,
-        candidate.work_mode.model_dump() if candidate.work_mode else None,
-    )
-    _assess_non_native(
-        "contract_type",
-        candidate.contract_type,
-        candidate.contract_type.model_dump() if candidate.contract_type else None,
-    )
-    _assess_non_native(
-        "seniority",
-        candidate.seniority,
-        candidate.seniority.model_dump() if candidate.seniority else None,
-    )
-
-    # ensure deterministic unique limitations order-preserving
     seen_lim: set[str] = set()
     uniq_limits: list[str] = []
     for lim in limitations:
@@ -574,22 +781,30 @@ def map_intent(candidate: IntentLLMOutput, raw_text: str = "") -> IntentContract
             seen_lim.add(lim)
             uniq_limits.append(lim)
 
-    applied_params = AppliedParams(q=applied_q, city=applied_city, sort=applied_sort)
+    criteria = SearchCriteria(
+        q=applied_q,
+        cities=valid_cities,
+        salary=salary_criteria,
+        contract_types=contract_group,
+        work_modes=work_modes_group,
+        benefits=benefits_group,
+        experience=exp_criteria,
+        soft_signals=soft_signals,
+        sort=applied_sort,
+    )
 
-    # sanity: applied_params city must be canonical 4-city whitelist or None
+    applied_params = AppliedParams(
+        q=applied_q,
+        city=applied_city,
+        cities=valid_cities,
+        sort=applied_sort,
+        criteria=criteria,
+    )
+
     if applied_params.city is not None:
         canon = resolve_city(applied_params.city)
-        if canon != applied_params.city and applied_params.city not in {
-            "Americana",
-            "Nova Odessa",
-            "Santa Bárbara d'Oeste",
-            "Sumaré",
-        }:
+        if canon != applied_params.city:
             applied_params.city = None
-
-    # q empty after strip => None (compat)
-    if applied_params.q is not None and not applied_params.q.strip():
-        applied_params.q = None
 
     return IntentContract(
         understood=understood,

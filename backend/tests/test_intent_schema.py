@@ -134,3 +134,73 @@ def test_field_status_literal_values_are_present_in_model() -> None:
         getattr(FieldStatus, "__args__", ())
     )
     assert {"aplicado", "ignorado", "aproximado"}.issubset(status_values)
+
+
+def test_phase42_search_criteria_and_additive_intent_fields() -> None:
+    from app.services.intent import (
+        BenefitCode,
+        ContractType,
+        CriterionMode,
+        ExperienceCriteria,
+        GroupCriteria,
+        IntentBenefitItem,
+        IntentContractItem,
+        IntentExperience,
+        IntentWorkModeItem,
+        SalaryCriteria,
+        SalaryOp,
+        SearchCriteria,
+        WorkMode,
+    )
+
+    candidate = IntentLLMOutput.model_validate(
+        {
+            "q": "atendente de caixa",
+            "cities": ["Americana", "Santa Bárbara"],
+            "salary": {"min": 3000, "min_op": "gt", "mode": "required", "raw": "acima de 3 mil"},
+            "contract_types": [
+                {"value": "clt", "mode": "required", "raw": "CLT"},
+                {"value": "pj", "mode": "excluded", "raw": "não quero PJ"},
+            ],
+            "work_modes": [{"value": "presencial", "mode": "preferred", "raw": "prefiro presencial"}],
+            "benefits": [{"value": "va", "mode": "required", "raw": "vale-alimentação"}],
+            "experience": {"no_experience": True, "mode": "required", "raw": "sem experiência"},
+            "schedule": "manhã",
+            "education": "ensino médio",
+            "cnh": "B",
+            "neighborhood": "Centro",
+        }
+    )
+    assert candidate.cities == ["Americana", "Santa Bárbara"]
+    assert candidate.salary is not None
+    assert candidate.salary.min_op == SalaryOp.GT
+    assert candidate.contract_types == [
+        IntentContractItem(value=ContractType.CLT, mode=CriterionMode.REQUIRED, raw="CLT"),
+        IntentContractItem(value=ContractType.PJ, mode=CriterionMode.EXCLUDED, raw="não quero PJ"),
+    ]
+    assert candidate.work_modes == [
+        IntentWorkModeItem(value=WorkMode.PRESENCIAL, mode=CriterionMode.PREFERRED, raw="prefiro presencial")
+    ]
+    assert candidate.benefits == [
+        IntentBenefitItem(value=BenefitCode.VA, mode=CriterionMode.REQUIRED, raw="vale-alimentação")
+    ]
+    assert candidate.experience == IntentExperience(
+        no_experience=True, mode=CriterionMode.REQUIRED, raw="sem experiência"
+    )
+
+    criteria = SearchCriteria(
+        q="atendente de caixa",
+        cities=["Americana", "Santa Bárbara d'Oeste"],
+        salary=SalaryCriteria(min_amount=3000.0, min_op=SalaryOp.GT, mode=CriterionMode.REQUIRED),
+        contract_types=GroupCriteria(required=["clt"], excluded=["pj"]),
+        work_modes=GroupCriteria(preferred=["presencial"]),
+        benefits=GroupCriteria(required=["va"]),
+        experience=ExperienceCriteria(no_experience=True, mode=CriterionMode.REQUIRED),
+        soft_signals={"schedule": "manhã"},
+    )
+    applied = AppliedParams(q="atendente de caixa", cities=criteria.cities, criteria=criteria)
+    assert applied.city is None
+    assert applied.cities == ["Americana", "Santa Bárbara d'Oeste"]
+    assert applied.criteria is not None
+    assert applied.criteria.salary is not None
+    assert applied.criteria.salary.min_op == SalaryOp.GT

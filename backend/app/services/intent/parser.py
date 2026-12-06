@@ -38,8 +38,25 @@ async def parse_intent(
 
 def _is_effectively_empty(contract: IntentContract) -> bool:
     applied = contract.applied_params
-    if applied.q is not None or applied.city is not None or applied.sort is not None:
+    if applied.q is not None or applied.city is not None or applied.cities or applied.sort is not None:
         return False
+    if applied.criteria is not None:
+        c = applied.criteria
+        if (
+            c.salary is not None
+            or c.experience is not None
+            or c.soft_signals
+            or c.contract_types.required
+            or c.contract_types.preferred
+            or c.contract_types.excluded
+            or c.work_modes.required
+            or c.work_modes.preferred
+            or c.work_modes.excluded
+            or c.benefits.required
+            or c.benefits.preferred
+            or c.benefits.excluded
+        ):
+            return False
     for fs in contract.field_statuses:
         status = getattr(fs.status, "value", fs.status)
         if status in {"aplicado", "aproximado"}:

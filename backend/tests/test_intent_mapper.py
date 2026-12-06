@@ -113,7 +113,7 @@ def test_sort_is_applied_only_when_explicit_and_conflicts_do_not_apply() -> None
     assert _field(s3, "sort").reason_code == "conflict_resolved"
 
 
-def test_non_native_fields_are_approximated_in_q_or_ignored_without_structured_filter() -> None:
+def test_structured_criteria_do_not_pollute_q_and_populate_criteria() -> None:
     contract = map_intent(
         IntentLLMOutput.model_validate(
             {
@@ -126,25 +126,14 @@ def test_non_native_fields_are_approximated_in_q_or_ignored_without_structured_f
         raw_text="vaga dev react pleno clt salario 8000",
     )
 
-    assert contract.applied_params.q is not None
-    q_lower = contract.applied_params.q.lower()
-    assert "react" in q_lower
-    assert "pleno" in q_lower or "clt" in q_lower
+    assert contract.applied_params.q == "React"
+    assert contract.applied_params.criteria is not None
+    assert contract.applied_params.criteria.contract_types.required == ["clt"]
+    assert contract.applied_params.criteria.salary is not None
+    assert contract.applied_params.criteria.salary.min_amount == 8000.0
 
-    fs_seniority = _field(contract, "seniority")
-    assert fs_seniority.status == "aproximado"
-    assert fs_seniority.reason_code == "textual_approximation_in_q"
-
-    fs_contract = _field(contract, "contract_type")
-    assert fs_contract.status == "aproximado"
-    assert fs_contract.reason_code == "textual_approximation_in_q"
-
-    fs_salary = _field(contract, "salary")
-    assert fs_salary.status == "ignorado"
-    assert fs_salary.reason_code == "unsupported_structured_filter"
-    assert fs_salary.applied is None
-
-    assert "non_native_fields_limited" in contract.limitations or "unsupported_structured_filter" in contract.limitations
+    assert _field(contract, "contract_type").status == "aplicado"
+    assert _field(contract, "salary").status == "aplicado"
 
 
 def test_applied_params_never_invent_city_or_sort() -> None:
@@ -177,18 +166,89 @@ def test_remote_city_never_applied_even_with_supported_conflict_text() -> None:
         IntentLLMOutput.model_validate({"city": "Remoto"}),
         raw_text="vaga remoto ou americana",
     )
-    assert contract.applied_params.city is None
-    fs_city = _field(contract, "city")
-    assert fs_city.status == "ignorado"
-    assert fs_city.reason_code in {"remote_outside_coverage", "conflict_resolved"}
+    # Remoto is never applied as a city; valid whitelist city Americana can still apply while remoto is flagged
+    assert contract.applied_params.city != "Remoto"
+    assert contract.applied_params.city == "Americana"
+    assert "remote_outside_coverage" in contract.limitations
 
 
-def test_supported_city_conflict_does_not_apply() -> None:
+def test_multi_city_or_resolves_to_cities_list() -> None:
     contract = map_intent(
+        IntentLLMOutput.model_validate({"cities": ["Americana", "Santa Bárbara"]}),
+        raw_text="Americana, mas também aceito Santa Bárbara",
+    )
+    assert contract.applied_params.city is None
+    assert contract.applied_params.cities == ["Americana", "Santa Bárbara d'Oeste"]
+    fs_city = _field(contract, "city")
+    assert fs_city.status == "aplicado"
+    assert fs_city.reason_code == "multi_city_or"
+
+    contract2 = map_intent(
         IntentLLMOutput.model_validate({"city": "Americana"}),
         raw_text="vaga em americana ou nova odessa",
     )
-    assert contract.applied_params.city is None
-    fs_city = _field(contract, "city")
-    assert fs_city.status == "ignorado"
-    assert fs_city.reason_code == "conflict_resolved"
+    assert contract2.applied_params.city is None
+    assert contract2.applied_params.cities == ["Americana", "Nova Odessa"]
+    assert _field(contract2, "city").reason_code == "multi_city_or"
+
+
+def test_phase42_salary_operators_modes_benefits_experience_and_coverage() -> None:
+    from app.services.intent.schema import CriterionMode, SalaryOp
+
+    # Salary > vs >=
+    c_gt = map_intent(
+        IntentLLMOutput.model_validate({"salary": {"raw": "acima de 3 mil"}}),
+        raw_text="vaga acima de 3 mil",
+    )
+    assert c_gt.applied_params.criteria is not None
+    assert c_gt.applied_params.criteria.salary is not None
+    assert c_gt.applied_params.criteria.salary.min_amount == 3000.0
+    assert c_gt.applied_params.criteria.salary.min_op == SalaryOp.GT
+
+    c_gte = map_intent(
+        IntentLLMOutput.model_validate({"salary": {"min": 3000, "raw": "a partir de R$ 3.000"}}),
+        raw_text="salário a partir de R$ 3.000",
+    )
+    assert c_gte.applied_params.criteria is not None
+    assert c_gte.applied_params.criteria.salary is not None
+    assert c_gte.applied_params.criteria.salary.min_op == SalaryOp.GTE
+
+    # Exclusions, OR within field, preferences, benefits, no_experience
+    c_multi = map_intent(
+        IntentLLMOutput.model_validate(
+            {
+                "q": "auxiliar administrativo",
+                "contract_types": [
+                    {"value": "clt", "mode": "required", "raw": "CLT"},
+                    {"value": "pj", "mode": "excluded", "raw": "não quero PJ"},
+                ],
+                "work_modes": [{"value": "presencial", "mode": "preferred", "raw": "prefiro presencial"}],
+                "benefits": [
+                    {"value": "plano_saude", "mode": "required", "raw": "convênio médico"},
+                    {"value": "va", "mode": "required", "raw": "vale-alimentação"},
+                ],
+                "experience": {"no_experience": True, "mode": "required", "raw": "sem experiência"},
+                "schedule": "manhã",
+            }
+        ),
+        raw_text="auxiliar administrativo sem experiência, não quero PJ, prefiro presencial, com convênio médico e vale-alimentação",
+    )
+    crit = c_multi.applied_params.criteria
+    assert crit is not None
+    assert crit.contract_types.required == ["clt"]
+    assert crit.contract_types.excluded == ["pj"]
+    assert crit.work_modes.preferred == ["presencial"]
+    assert crit.benefits.required == ["plano_saude", "va"]
+    assert crit.experience is not None and crit.experience.no_experience is True
+    assert crit.experience.mode == CriterionMode.REQUIRED
+    assert crit.soft_signals == {"schedule": "manhã"}
+
+    # Out-of-coverage "perto de casa" does not break other criteria
+    c_nearby = map_intent(
+        IntentLLMOutput.model_validate({"q": "caixa", "city": "perto de casa"}),
+        raw_text="caixa perto de casa",
+    )
+    assert c_nearby.applied_params.city is None
+    assert c_nearby.applied_params.q == "caixa"
+    assert _field(c_nearby, "city").status == "ignorado"
+    assert _field(c_nearby, "city").reason_code == "not_in_whitelist"

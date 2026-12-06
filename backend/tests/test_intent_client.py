@@ -152,3 +152,61 @@ async def test_call_intent_llm_strips_markdown_fences():
 
     assert result.q == "analista"
     assert result.city is None
+
+
+def _assert_groq_strict_object_invariants(node: dict) -> None:
+    if isinstance(node, dict):
+        if node.get("type") == "object":
+            assert node.get("additionalProperties") is False
+            props = set(node.get("properties", {}).keys())
+            assert set(node.get("required", [])) == props
+            for sub in node.get("properties", {}).values():
+                _assert_groq_strict_object_invariants(sub)
+        for key in ("anyOf", "oneOf", "allOf"):
+            if key in node and isinstance(node[key], list):
+                for item in node[key]:
+                    _assert_groq_strict_object_invariants(item)
+        if "items" in node and isinstance(node["items"], dict):
+            _assert_groq_strict_object_invariants(node["items"])
+
+
+def test_intent_json_schema_satisfies_groq_strict_invariants():
+    from app.services.intent.client import INTENT_JSON_SCHEMA
+
+    _assert_groq_strict_object_invariants(INTENT_JSON_SCHEMA)
+
+
+@pytest.mark.asyncio
+async def test_call_intent_llm_parses_phase42_multi_criteria_json():
+    import json
+    from app.services.intent.client import call_intent_llm
+
+    payload = {
+        "q": "caixa",
+        "city": None,
+        "cities": ["Americana", "Santa Bárbara"],
+        "salary": {"min": 3000, "max": None, "currency": "BRL", "min_op": "gt", "max_op": None, "mode": "required", "raw": "acima de 3 mil"},
+        "work_mode": None,
+        "work_modes": [{"value": "presencial", "mode": "preferred", "raw": "prefiro presencial"}],
+        "contract_type": None,
+        "contract_types": [{"value": "pj", "mode": "excluded", "raw": "não quero PJ"}],
+        "benefits": [{"value": "va", "mode": "required", "raw": "VA"}],
+        "experience": {"no_experience": True, "mode": "required", "raw": "sem experiência"},
+        "seniority": None,
+        "schedule": None,
+        "education": None,
+        "cnh": None,
+        "neighborhood": None,
+        "sort": None,
+    }
+    fake = FakeGroqClient([_response(json.dumps(payload))])
+    result = await call_intent_llm(
+        "caixa em Americana ou Santa Bárbara acima de 3 mil não quero PJ prefiro presencial com VA sem experiência",
+        _Settings(),
+        client=fake,
+    )
+    assert result.cities == ["Americana", "Santa Bárbara"]
+    assert result.salary is not None and result.salary.min_op.value == "gt"
+    assert result.contract_types is not None and result.contract_types[0].mode.value == "excluded"
+    assert result.benefits is not None and result.benefits[0].value.value == "va"
+    assert result.experience is not None and result.experience.no_experience is True
