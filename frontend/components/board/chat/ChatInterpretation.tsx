@@ -22,6 +22,21 @@ function formatValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) {
+    const items = value
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object" && "raw" in item && typeof item.raw === "string" && item.raw.trim()) {
+          return item.raw;
+        }
+        if (item && typeof item === "object" && "value" in item && typeof item.value === "string") {
+          return item.value;
+        }
+        return formatValue(item);
+      })
+      .filter((s) => s && s !== "—");
+    return items.length > 0 ? items.join(", ") : "—";
+  }
   try {
     return JSON.stringify(value);
   } catch {
@@ -33,7 +48,11 @@ function buildEntendiSummary(interpretation: ChatInterpretationData): string {
   const parts: string[] = [];
   const { applied_params } = interpretation;
   if (applied_params.q) parts.push(`busca por "${applied_params.q}"`);
-  if (applied_params.city) parts.push(`em ${applied_params.city}`);
+  if (applied_params.cities && applied_params.cities.length >= 2) {
+    parts.push(`em ${applied_params.cities.join(" ou ")}`);
+  } else if (applied_params.city) {
+    parts.push(`em ${applied_params.city}`);
+  }
   if (applied_params.sort === "antigas") parts.push("ordenado por mais antigas");
   if (parts.length === 0) return "Entendi: sua busca";
   return `Entendi: ${parts.join(", ")}.`;

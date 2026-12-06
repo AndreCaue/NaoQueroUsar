@@ -1181,7 +1181,23 @@ export interface ChatFieldAssessment {
 export interface ChatAppliedParams {
   q: string | null;
   city: string | null;
+  cities?: string[];
   sort: "recentes" | "antigas" | null;
+  criteria?: Record<string, unknown> | null;
+}
+
+export interface ChatMatchMetadata {
+  bucket: "exact" | "approximate";
+  confirmed: string[];
+  unknown: string[];
+  conflicting_preferences: string[];
+  reasons_ptbr: string[];
+}
+
+export interface ChatSearchMatchItem {
+  job: JobPublic;
+  bucket: "exact" | "approximate";
+  match: ChatMatchMetadata;
 }
 
 export interface ChatInterpretation {
@@ -1201,6 +1217,10 @@ export interface ChatSearchResults {
   page: number;
   limit: number;
   total: number;
+  exact_items?: ChatSearchMatchItem[];
+  approximate_items?: ChatSearchMatchItem[];
+  exact_total?: number;
+  approximate_total?: number;
 }
 
 export interface ChatSearchRequest {

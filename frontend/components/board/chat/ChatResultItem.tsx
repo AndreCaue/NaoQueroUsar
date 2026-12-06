@@ -1,16 +1,18 @@
 "use client";
 
-import type { JobPublic } from "@/lib/api";
+import type { ChatMatchMetadata, JobPublic } from "@/lib/api";
 import { cityLabel } from "@/lib/cities";
 
 interface ChatResultItemProps {
   job: JobPublic;
+  match?: ChatMatchMetadata;
   onOpen: (job: JobPublic, trigger?: HTMLElement | null) => void;
 }
 
-export function ChatResultItem({ job, onOpen }: ChatResultItemProps) {
+export function ChatResultItem({ job, match, onOpen }: ChatResultItemProps) {
   const company = job.company?.trim() || null;
   const salary = job.salary?.trim() || null;
+  const reasons = (match?.reasons_ptbr ?? []).slice(0, 3);
 
   return (
     <button
@@ -30,6 +32,22 @@ export function ChatResultItem({ job, onOpen }: ChatResultItemProps) {
         </p>
         {salary ? (
           <p className="text-sm text-fg-muted">Salário: {salary}</p>
+        ) : null}
+        {reasons.length > 0 ? (
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {reasons.map((reason, idx) => (
+              <span
+                key={`${reason}-${idx}`}
+                className={
+                  match?.bucket === "exact"
+                    ? "inline-flex items-center rounded-full border border-accent/40 bg-canvas px-2 py-0.5 text-xs text-accent-soft"
+                    : "inline-flex items-center rounded-full border border-line bg-canvas px-2 py-0.5 text-xs text-fg-muted"
+                }
+              >
+                {reason}
+              </span>
+            ))}
+          </div>
         ) : null}
         <span className="mt-1 inline-flex text-sm font-semibold text-accent-soft">
           Ver detalhes

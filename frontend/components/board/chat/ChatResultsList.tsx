@@ -1,11 +1,15 @@
 "use client";
 
-import type { ChatInterpretation, JobPublic } from "@/lib/api";
+import type { ChatInterpretation, ChatSearchMatchItem, JobPublic } from "@/lib/api";
 import { ChatResultItem } from "./ChatResultItem";
 
 interface ChatResultsListProps {
   interpretation: ChatInterpretation;
   items: JobPublic[];
+  exactItems?: ChatSearchMatchItem[];
+  approximateItems?: ChatSearchMatchItem[];
+  exactTotal?: number;
+  approximateTotal?: number;
   total: number;
   isLoadingMore: boolean;
   canApply: boolean;
@@ -18,6 +22,10 @@ interface ChatResultsListProps {
 export function ChatResultsList({
   interpretation,
   items,
+  exactItems = [],
+  approximateItems = [],
+  exactTotal,
+  approximateTotal,
   total,
   isLoadingMore,
   canApply,
@@ -30,6 +38,7 @@ export function ChatResultsList({
   const hasPartialSupport =
     interpretation.field_statuses?.some((f) => f.status === "aproximado") ||
     (interpretation.limitations?.length ?? 0) > 0;
+  const hasBuckets = exactItems.length > 0 || approximateItems.length > 0;
   const hasMore = items.length < total;
 
   if (!isDegraded && items.length === 0) {
@@ -69,7 +78,63 @@ export function ChatResultsList({
         </div>
       ) : null}
 
-      {items.length > 0 ? (
+      {hasBuckets ? (
+        <div className="space-y-4">
+          {exactItems.length > 0 ? (
+            <section aria-label="Correspondências exatas" className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-fg">
+                  Correspondências exatas
+                </h3>
+                <span className="text-xs text-fg-muted">
+                  {exactTotal ?? exactItems.length}
+                </span>
+              </div>
+              <div className="space-y-2">
+                {exactItems.map((entry) => (
+                  <ChatResultItem
+                    key={entry.job.id}
+                    job={entry.job}
+                    match={entry.match}
+                    onOpen={onOpenDetail}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {approximateItems.length > 0 ? (
+            <section
+              aria-label="Aproximadas / dados não confirmados"
+              className="space-y-2"
+            >
+              <div>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-fg">
+                    Aproximadas / dados não confirmados
+                  </h3>
+                  <span className="text-xs text-fg-muted">
+                    {approximateTotal ?? approximateItems.length}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-fg-muted">
+                  Essas vagas não violam seus critérios obrigatórios, mas têm informações ausentes ou parciais.
+                </p>
+              </div>
+              <div className="space-y-2">
+                {approximateItems.map((entry) => (
+                  <ChatResultItem
+                    key={entry.job.id}
+                    job={entry.job}
+                    match={entry.match}
+                    onOpen={onOpenDetail}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
+        </div>
+      ) : items.length > 0 ? (
         <div className="space-y-2">
           {items.map((job) => (
             <ChatResultItem key={job.id} job={job} onOpen={onOpenDetail} />

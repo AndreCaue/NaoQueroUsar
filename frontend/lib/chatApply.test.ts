@@ -115,4 +115,19 @@ describe("canApplyChatToBoard", () => {
     expect(canApplyChatToBoard(interpretation({ city: "americana" }))).toBe(true);
     expect(canApplyChatToBoard(interpretation({ sort: "antigas" }))).toBe(true);
   });
+
+  it("stays compatible when applied_params includes additive cities and criteria", () => {
+    const interp = interpretation({ q: "caixa", city: null, sort: null });
+    interp.applied_params.cities = ["Americana", "Santa Bárbara d'Oeste"];
+    interp.applied_params.criteria = { q: "caixa", cities: ["Americana", "Santa Bárbara d'Oeste"] };
+
+    expect(canApplyChatToBoard(interp)).toBe(true);
+    expect(appliedParamsToBoardFilters(interp.applied_params)).toEqual({
+      q: "caixa",
+      city: null,
+      sort: "recentes",
+      page: 1,
+      vaga: null,
+    });
+  });
 });

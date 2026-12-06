@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { chatSearch, getChatSearchStatus, ApiError } from "@/lib/api";
-import type { ChatSearchResponse, JobPublic } from "@/lib/api";
+import type { ChatSearchMatchItem, ChatSearchResponse, JobPublic } from "@/lib/api";
 import { appliedParamsToBoardFilters, canApplyChatToBoard } from "@/lib/chatApply";
 import { getChatDetailCloseFocusTarget } from "@/lib/chatFocus";
 import { buildBoardHref } from "@/lib/filters";
@@ -72,6 +72,22 @@ function sanitizeDisabledResponse(response: ChatSearchResponse): ChatSearchRespo
   };
 }
 
+function mergeUniqueMatchItems(
+  prev: ChatSearchMatchItem[],
+  next: ChatSearchMatchItem[],
+): ChatSearchMatchItem[] {
+  if (next.length === 0) return prev;
+  const seen = new Set(prev.map((entry) => entry.job.id));
+  const merged = [...prev];
+  for (const entry of next) {
+    if (!seen.has(entry.job.id)) {
+      seen.add(entry.job.id);
+      merged.push(entry);
+    }
+  }
+  return merged;
+}
+
 export function ChatWidget() {
   const router = useRouter();
   const [chatEnabled, setChatEnabled] = useState(true);
@@ -85,6 +101,10 @@ export function ChatWidget() {
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const [lastResponse, setLastResponse] = useState<ChatSearchResponse | null>(null);
   const [items, setItems] = useState<JobPublic[]>([]);
+  const [exactItems, setExactItems] = useState<ChatSearchMatchItem[]>([]);
+  const [approximateItems, setApproximateItems] = useState<ChatSearchMatchItem[]>([]);
+  const [exactTotal, setExactTotal] = useState(0);
+  const [approximateTotal, setApproximateTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
   const [total, setTotal] = useState(0);
@@ -145,6 +165,10 @@ export function ChatWidget() {
     setActiveTurnId(turnId);
     setLastResponse(null);
     setItems([]);
+    setExactItems([]);
+    setApproximateItems([]);
+    setExactTotal(0);
+    setApproximateTotal(0);
     setPage(1);
     setLimit(20);
     setTotal(0);
@@ -160,6 +184,10 @@ export function ChatWidget() {
         setIsOpen(false);
         setLastResponse(disabledResponse);
         setItems([]);
+        setExactItems([]);
+        setApproximateItems([]);
+        setExactTotal(0);
+        setApproximateTotal(0);
         setPage(disabledResponse.results.page ?? 1);
         setLimit(disabledResponse.results.limit ?? 20);
         setTotal(0);
@@ -180,6 +208,10 @@ export function ChatWidget() {
 
       setLastResponse(response);
       setItems(response.results.items ?? []);
+      setExactItems(response.results.exact_items ?? []);
+      setApproximateItems(response.results.approximate_items ?? []);
+      setExactTotal(response.results.exact_total ?? 0);
+      setApproximateTotal(response.results.approximate_total ?? 0);
       setPage(response.results.page ?? 1);
       setLimit(response.results.limit ?? 20);
       setTotal(response.results.total ?? 0);
@@ -240,6 +272,10 @@ export function ChatWidget() {
         setIsOpen(false);
         setLastResponse(disabledResponse);
         setItems([]);
+        setExactItems([]);
+        setApproximateItems([]);
+        setExactTotal(0);
+        setApproximateTotal(0);
         setPage(disabledResponse.results.page ?? nextPage);
         setLimit(disabledResponse.results.limit ?? limit);
         setTotal(0);
@@ -251,6 +287,14 @@ export function ChatWidget() {
       }
       setLastResponse((prev) => prev ?? response);
       setItems((prev) => [...prev, ...(response.results.items ?? [])]);
+      setExactItems((prev) =>
+        mergeUniqueMatchItems(prev, response.results.exact_items ?? []),
+      );
+      setApproximateItems((prev) =>
+        mergeUniqueMatchItems(prev, response.results.approximate_items ?? []),
+      );
+      setExactTotal(response.results.exact_total ?? exactTotal);
+      setApproximateTotal(response.results.approximate_total ?? approximateTotal);
       setPage(response.results.page ?? nextPage);
       setLimit(response.results.limit ?? limit);
       setTotal(response.results.total ?? total);
@@ -335,6 +379,10 @@ export function ChatWidget() {
           turns={turns}
           activeTurnId={activeTurnId}
           items={items}
+          exactItems={exactItems}
+          approximateItems={approximateItems}
+          exactTotal={exactTotal}
+          approximateTotal={approximateTotal}
           total={total}
           isLoadingMore={isLoadingMore}
           canApply={canApply}

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ChatSearchResponse, JobPublic } from "@/lib/api";
+import type { ChatSearchMatchItem, ChatSearchResponse, JobPublic } from "@/lib/api";
 import { ChatInterpretation } from "./ChatInterpretation";
 import { ChatResultsList } from "./ChatResultsList";
 
@@ -16,6 +16,10 @@ interface ChatThreadProps {
   turns: ChatTurn[];
   activeTurnId: string | null;
   items: JobPublic[];
+  exactItems?: ChatSearchMatchItem[];
+  approximateItems?: ChatSearchMatchItem[];
+  exactTotal?: number;
+  approximateTotal?: number;
   total: number;
   isLoadingMore: boolean;
   canApply: boolean;
@@ -30,6 +34,10 @@ export function ChatThread({
   turns,
   activeTurnId,
   items,
+  exactItems,
+  approximateItems,
+  exactTotal,
+  approximateTotal,
   total,
   isLoadingMore,
   canApply,
@@ -102,6 +110,10 @@ export function ChatThread({
                   <ChatResultsList
                     interpretation={turn.response.interpretation}
                     items={items}
+                    exactItems={exactItems}
+                    approximateItems={approximateItems}
+                    exactTotal={exactTotal}
+                    approximateTotal={approximateTotal}
                     total={total}
                     isLoadingMore={isLoadingMore}
                     canApply={canApply}
