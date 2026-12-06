@@ -1,10 +1,11 @@
 ---
 phase: 41
 slug: admin-experience-and-duplicate-detection
-status: draft
+status: approved
 shadcn_initialized: false
 preset: none
 created: 2026-12-06
+reviewed_at: 2026-12-05
 ---
 
 # Phase 41 — UI Design Contract
