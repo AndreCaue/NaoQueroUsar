@@ -10,6 +10,7 @@ from app.crud.jobs import (
     approve_job,
     delete_expired_jobs,
     delete_job,
+    get_admin_review_counts,
     get_job,
     list_by_status,
     update_job,
@@ -124,11 +125,13 @@ async def list_jobs(
         city=resolved_city,
         sort=sort,
     )
+    counts = await get_admin_review_counts(session)
     return JobAdminListResponse(
         items=[JobAdmin.model_validate(j) for j in items],
         page=page,
         limit=limit,
         total=total,
+        counts=counts,
     )
 
 

@@ -760,3 +760,80 @@ async def test_approve_preserves_explicit_non_empty_salary(client, db_session, a
     body = resp.json()
     assert body["job"]["status"] == "published"
     assert body["job"]["salary"] == "  R$ 4.000  "
+
+
+@pytest.mark.asyncio
+async def test_admin_list_counts_and_duplicate_review_evidence(client, db_session, admin_password):
+    token = await _login(client, admin_password)
+    job = Job(
+        title="Vaga Duplicada",
+        city="Americana",
+        contact_phone="+55 19 99999-0001",
+        status=JobStatus.needs_review,
+        review_evidence={
+            "reasons": ["Duplicata exata: mesmo t?tulo, mesma cidade e mesmo contato j? existente."],
+            "missing_fields": [],
+            "duplicate": {
+                "kind": "duplicate",
+                "duplicate_type": "exact",
+                "score": 1.0,
+                "matched_fields": ["title", "city", "contact_phone"],
+                "reason": "Duplicata exata: mesmo t?tulo, mesma cidade e mesmo contato j? existente.",
+                "candidates": [],
+            },
+        },
+    )
+    db_session.add(job)
+    await db_session.flush()
+
+    resp = await client.get(
+        "/api/v1/admin/jobs",
+        headers={"Authorization": f"Bearer {token}"},
+        params={"status": "needs_review"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["counts"]["pending"] >= 0
+    assert body["counts"]["needs_review"] >= 1
+    assert body["counts"]["duplicates"] >= 1
+    assert "incomplete" in body["counts"]
+    item = next(i for i in body["items"] if i["title"] == "Vaga Duplicada")
+    assert item["review_evidence"]["duplicate"]["duplicate_type"] == "exact"
+    assert item["review_evidence"]["duplicate"]["reason"]
+
+
+@pytest.mark.asyncio
+async def test_admin_list_non_duplicate_needs_review_reason_exposed(client, db_session, admin_password):
+    token = await _login(client, admin_password)
+    job = Job(
+        title="Vaga Cidade Invalida",
+        city="Americana",
+        contact_phone="+55 19 99999-0002",
+        status=JobStatus.needs_review,
+        review_evidence={
+            "reasons": ["cidade fora da whitelist regional (cidades suportadas: Americana, Nova Odessa, Santa B?rbara d'Oeste, Sumar?)"],
+            "missing_fields": ["city"],
+            "duplicate": None,
+        },
+    )
+    db_session.add(job)
+    await db_session.flush()
+
+    resp = await client.get(
+        "/api/v1/admin/jobs",
+        headers={"Authorization": f"Bearer {token}"},
+        params={"status": "needs_review"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    item = next(i for i in body["items"] if i["title"] == "Vaga Cidade Invalida")
+    assert "city" in item["review_evidence"]["missing_fields"]
+    assert any("whitelist regional" in r for r in item["review_evidence"]["reasons"])
+    assert item["review_evidence"].get("duplicate") is None
+    assert body["counts"]["incomplete"] >= 1
+
+
+def test_jobpublic_has_no_review_evidence_field():
+    from app.schemas.job import JobPublic
+
+    assert "review_evidence" not in JobPublic.model_fields

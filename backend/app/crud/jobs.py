@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.exc import IntegrityError
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.job import Job, JobStatus
@@ -110,6 +110,42 @@ async def list_active_cities(session: AsyncSession) -> list[str]:
     """
     _ = session
     return list(ACTIVE_CITY_SLUG_ORDER)
+
+
+async def get_admin_review_counts(session: AsyncSession) -> dict[str, int]:
+    """Return admin review queue counts (additive, no N+1).
+
+    duplicates: pending/needs_review rows with review_evidence.duplicate present (not null).
+    incomplete: needs_review rows without duplicate evidence.
+    """
+    pending = int(
+        (await session.scalar(select(func.count()).select_from(Job).where(Job.status == JobStatus.pending))) or 0
+    )
+    needs_review = int(
+        (await session.scalar(select(func.count()).select_from(Job).where(Job.status == JobStatus.needs_review))) or 0
+    )
+    duplicate_filter = and_(
+        Job.status.in_([JobStatus.pending, JobStatus.needs_review]),
+        Job.review_evidence.is_not(None),
+        Job.review_evidence["duplicate"].astext.is_not(None),
+        Job.review_evidence["duplicate"].astext != "null",
+    )
+    duplicates = int((await session.scalar(select(func.count()).select_from(Job).where(duplicate_filter))) or 0)
+    incomplete_filter = and_(
+        Job.status == JobStatus.needs_review,
+        or_(
+            Job.review_evidence.is_(None),
+            Job.review_evidence["duplicate"].astext.is_(None),
+            Job.review_evidence["duplicate"].astext == "null",
+        ),
+    )
+    incomplete = int((await session.scalar(select(func.count()).select_from(Job).where(incomplete_filter))) or 0)
+    return {
+        "pending": pending,
+        "needs_review": needs_review,
+        "duplicates": duplicates,
+        "incomplete": incomplete,
+    }
 
 
 async def list_by_status(
