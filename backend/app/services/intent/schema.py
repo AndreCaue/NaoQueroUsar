@@ -79,6 +79,16 @@ class BenefitCode(str, Enum):
     ODONTO = "odonto"
 
 
+class TurnOperation(str, Enum):
+    """Conversational turn intent classification for stateless memory (Phase 43)."""
+
+    NEW_SEARCH = "new_search"
+    REFINE = "refine"
+    REMOVE_FILTER = "remove_filter"
+    RESET = "reset"
+    FOLLOWUP_QUESTION = "followup_question"
+
+
 class IntentSalary(BaseModel):
     """Structured salary range understood from user text (BRL by default)."""
 
@@ -181,6 +191,9 @@ class IntentLLMOutput(BaseModel):
     cnh: str | None = None
     neighborhood: str | None = None
     sort: SortOrder | None = None
+    turn_operation: TurnOperation | None = None
+    remove_targets: list[str] | None = None
+    cities_append: bool | None = None
 
 
 class SalaryCriteria(BaseModel):
@@ -315,6 +328,7 @@ __all__ = [
     "SearchCriteria",
     "Seniority",
     "SortOrder",
+    "TurnOperation",
     "UnderstoodIntent",
     "WorkMode",
 ]
