@@ -42,6 +42,42 @@
 
 ---
 
+## Milestone: v1.7 — Chatbot Revisão e Melhoria
+
+**Shipped:** 2026-12-06
+**Phases:** 6 (39–44) | **Plans:** 23 | **Tasks:** 47
+
+### What Was Built
+- Motor de extração administrativa assíncrono sem limite de caracteres: pré-processamento WhatsApp, chunking com spans protegidos, runner com lease no banco, cancel/retry/reclaim e merge in-place D-14.
+- Outputs estruturados e política de não alucinação: validação estrita de schema, canonicalização determinística de salários pt-BR com proveniência, limpeza conservadora de contatos e isolamento de lotes sem vagas válidas ou com schema inválido.
+- Detecção determinística de duplicidades e revisão administrativa com evidência tipada e contadores operacionais, preservando o fluxo individual de aprovação/edição/exclusão.
+- Busca conversacional pública em dois buckets (`exact` + `approximate`) com ranking determinístico e explicações em pt-BR.
+- Memória conversacional multi-turno em `sessionStorage` isolada por aba, chips removíveis + "Nova pesquisa", diagnóstico de relaxamento leave-one-out com contagens reais e comparações estruturadas de 2–3 vagas.
+- Auditoria de cobertura ADM-AI-04 fechada por evidência nos 8 grupos de atributos sem alteração de schema.
+
+### What Worked
+- Separar normalização determinística (salário, contatos, duplicidades, relaxamento, comparações) da camada LLM reduziu alucinação e manteve comportamento testável.
+- Usar memória stateless no backend combinada com `sessionStorage` por aba no frontend entregou refinamento multi-turno sem complexidade de sessão no servidor.
+
+### What Was Inefficient
+- `SUMMARY.md` de várias fases (41-02, 42-01..04, 44-01) omitiram `requirements-completed` e `REQUIREMENTS.md` ficou com checkboxes `USR-AI-01..09` desmarcados, gerando gaps documentais na auditoria.
+- Evolução do contrato da Fase 43 quebrou 13 testes legados em `backend/tests/test_chat_search_api.py`, e `_serialize_job` deixou `duplicate_flagged_count` sem wiring na API de extração.
+
+### Patterns Established
+- Grounding-first pós-LLM: toda saída estruturada passa por validação semântica e preservação de proveniência antes de persistir.
+- Leave-one-out relaxation e fallback em dois buckets garantem transparência quando não há correspondência exata sem remover filtros silenciosamente.
+
+### Key Lessons
+1. Ao evoluir contratos compartilhados entre fases consecutivas (42 → 43), atualizar a suíte legada na mesma fase evita débito acumulado no audit.
+2. Garantir `requirements-completed` no frontmatter dos `SUMMARY.md` e sincronizar `REQUIREMENTS.md` ao concluir cada fase evita retrabalho no fechamento do milestone.
+
+### Cost Observations
+- Model mix: not tracked
+- Sessions: not tracked
+- Notable: 129 commits, 190 files changed (+31,534/-1,458) entre 2026-12-03 e 2026-12-06.
+
+---
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
@@ -49,6 +85,7 @@
 | Milestone | Sessions | Phases | Key Change |
 |-----------|----------|--------|------------|
 | v1.5 | not tracked | 5 | Added dedicated reconciliation phase (33) to close audit bookkeeping with objective evidence |
+| v1.7 | not tracked | 6 | Overhauled both admin extraction and public chat-search chatbots; added Phase 44 evidence audit |
 
 ### Cumulative Quality
 

@@ -2,44 +2,25 @@
 
 ## Current State
 
-**Latest shipped milestone:** v1.5 Integra??o Instagram na Revis?o ? **shipped 2026-11-27** (audit `tech_debt`, 17/17 requirements satisfied, 5/5 phases, 11/11 plans, 17/17 integration, 4/4 E2E flows, no critical blockers; tech debt accepted).
-**Archives:** `.planning/milestones/v1.5-ROADMAP.md`, `.planning/milestones/v1.5-REQUIREMENTS.md`, `.planning/milestones/v1.5-MILESTONE-AUDIT.md`
-
-**v1.6 in progress:** Fases 34-36 verificadas (CITY/SALR/SOCL). Fase 37 executada em 2026-12-02 (NAV-01): link “Voltar para Painel admin” nas 4 telas admin com contrato automatizado; verificação `human_needed` — smoke desktop/mobile e rerun backend em DB migrada pendentes em `37-HUMAN-UAT.md`.
+**Latest shipped milestone:** v1.7 Chatbot Revisão e Melhoria — **shipped 2026-12-06** (audit \gaps_found\ accepted; 13/18 in-scope requirements satisfied, 5 partial, 6 phases 39–44, 23 plans).
+**Archives:** \.planning/milestones/v1.7-ROADMAP.md\, \.planning/milestones/v1.7-REQUIREMENTS.md\, \.planning/milestones/v1.7-MILESTONE-AUDIT.md\, \.planning/milestones/v1.7-phases/\
 
 **Previous milestones:**
 
-- v1.4 Polimento UX e Admin — shipped 2026-11-23 (`.planning/milestones/v1.4-ROADMAP.md`, `.planning/milestones/v1.4-REQUIREMENTS.md`, `.planning/milestones/v1.4-MILESTONE-AUDIT.md`)
-- v1.3 Chatbot Inteligente de Busca de Vagas — shipped 2026-11-22 (`.planning/milestones/v1.3-ROADMAP.md`, `.planning/milestones/v1.3-REQUIREMENTS.md`, `.planning/milestones/v1.3-MILESTONE-AUDIT.md`)
-- v1.2 Integração com Facebook Pages — shipped 2026-11-17 (`.planning/milestones/v1.2-ROADMAP.md`, `.planning/milestones/v1.2-REQUIREMENTS.md`)
-- v1.1 EmpregaNoix — shipped 2026-11-15 (`.planning/milestones/v1.1-ROADMAP.md`, `.planning/milestones/v1.1-REQUIREMENTS.md`, `.planning/milestones/v1.1-MILESTONE-AUDIT.md`)
+- v1.6 Ajustes Admin, Cidades e Social — shipped 2026-12-03 (\.planning/milestones/v1.6-ROADMAP.md\, \.planning/milestones/v1.6-REQUIREMENTS.md\, \.planning/milestones/v1.6-MILESTONE-AUDIT.md\)
+- v1.5 Integração Instagram na Revisão — shipped 2026-11-27 (\.planning/milestones/v1.5-ROADMAP.md\, \.planning/milestones/v1.5-REQUIREMENTS.md\, \.planning/milestones/v1.5-MILESTONE-AUDIT.md\)
+- v1.4 Polimento UX e Admin — shipped 2026-11-23 (\.planning/milestones/v1.4-ROADMAP.md\, \.planning/milestones/v1.4-REQUIREMENTS.md\, \.planning/milestones/v1.4-MILESTONE-AUDIT.md\)
+- v1.3 Chatbot Inteligente de Busca de Vagas — shipped 2026-11-22 (\.planning/milestones/v1.3-ROADMAP.md\, \.planning/milestones/v1.3-REQUIREMENTS.md\, \.planning/milestones/v1.3-MILESTONE-AUDIT.md\)
+- v1.2 Integração com Facebook Pages — shipped 2026-11-17 (\.planning/milestones/v1.2-ROADMAP.md\, \.planning/milestones/v1.2-REQUIREMENTS.md\)
+- v1.1 EmpregaNoix — shipped 2026-11-15 (\.planning/milestones/v1.1-ROADMAP.md\, \.planning/milestones/v1.1-REQUIREMENTS.md\, \.planning/milestones/v1.1-MILESTONE-AUDIT.md\)
 
-**v1.5 delivered:** Publicação Instagram por vaga na etapa de revisão, desacoplada do Facebook e com segurança operacional: prontidão Meta/IG confirmável (conta vinculada, `ig-user-id`, estados acionáveis) e base de mídia pública HTTPS com card fallback determinístico 1080x1350; seção Instagram no diálogo de revisão com toggle por vaga, legenda editável (Template C, `N/2200`, aviso >30 hashtags, CTA “link na bio”), preview da imagem exata e bloqueio aplicável só ao Instagram; pipeline assíncrono Graph 2 passos (container/status/publish) com isolamento FB/IG, reconciliação de ambiguidade sem retry cego, rate/content limit acionável sem retry storm e auditoria/status seguros; hardening automatizado (HARD-01 + regressão FB) e runbook operacional Meta/IG/Facebook com handoffs live explícitos.
+**v1.7 delivered:** Evolução dos dois chatbots na camada gratuita da Groq: pipeline assíncrono em lotes sem limite de caracteres com pré-processamento WhatsApp, chunking sem perda, retomada com lease no banco e merge D-14 in-place; outputs estruturados com política de não alucinação, normalização pt-BR de salários/contatos e isolamento de falhas; detecção determinística de duplicidades e revisão administrativa preservada; busca conversacional pública em dois buckets (\exact\ + \pproximate\) com ranking determinístico; memória conversacional multi-turno em \sessionStorage\, chips removíveis, diagnóstico de relaxamento leave-one-out e comparações de 2–3 vagas; auditoria ADM-AI-04 fechada por evidência no schema existente.
 
-**Known accepted residuals (v1.5):** Live Meta confirmations pending (IG readiness real em `/admin/integracoes`, public HTTPS media reachability pela Meta com `MEDIA_PUBLIC_BASE_URL`, OAuth reconnect para escopos IG). Nyquist PARTIAL/MISSING em fases 30/31/32/33 (advisory). Phase 32 live Meta/App Review/roles/tasks/Advanced Access handoff remains by design; 32-HUMAN-UAT 4/4 recorded but no new live Meta execution in Phase 33. Deferred items acknowledged at close: 7 (see `STATE.md` Deferred Items) — includes v1.3 CL-02 quick-task heuristic residuals re-acknowledged and Phase 29/31 UAT/verification gaps.
+**Known accepted residuals (v1.7):** \ADM-AI-04\/\USR-AI-01..03\/\USR-AI-05\ parciais no audit (frontmatter/checkboxes pendentes); \_serialize_job\ omite \duplicate_flagged_count\ no \ExtractForm.tsx\; 13 testes legados em \ackend/tests/test_chat_search_api.py\ desatualizados após Fase 43 e 21 testes live-Postgres pulados localmente; 11 requisitos não mapeados (\GROQ-01..05\, \INT-AI-01..03\, \SEC-01\, \OBS-01\, \TST-01\) fora do escopo auditado v1.7; 6 itens diferidos aceitos em \STATE.md\.
 
-## Current Milestone: v1.6 Ajustes Admin, Cidades e Social
+## Next Milestone Goals
 
-**Goal:** Polir o fluxo administrativo e padronizar regras operacionais de cidades, salário e rascunhos sociais na extração/revisão.
-
-**Target features:**
-- Botão “Voltar para Painel admin” (`/admin`) em todas as telas admin: Colar vagas, Revisar vagas, Publicações no Facebook e Integrações
-- Whitelist de cidades restrita a Santa Bárbara d’Oeste, Americana, Sumaré e Nova Odessa (extração/filtro/validação/UI); vagas existentes fora da nova whitelist removidas pela opção mais simples
-- Preenchimento automático de rascunhos de postagem Facebook e Instagram ao extrair/criar vaga revisada, respeitando prontidão de cada plataforma (rascunho mantido; desabilitado com tag/indicador quando não pronto)
-- Salário ausente preenchido com “A combinar” na extração de novas vagas e ao editar/salvar/revisar (sem backfill em vagas existentes)
-
----
-
-## Current Milestone: v1.7 Chatbot Revisão e Melhoria
-
-**Goal:** Revisar e melhorar o chatbot público de busca de vagas, tornando-o mais user-friendly com melhorias na extração, interface e experiência do candidato.
-
-**Target features:**
-- Melhorar extração LLM de vagas de texto desestruturado (WhatsApp/Telegram)
-- Melhorar interface do chat no board público
-- Adicionar mais indicadores de limitação/expected behavior
-- Melhorar classificação de cidade e intenção
-- UX improvements na experiência de chat
+- Definir próximo escopo via \/gsd-new-milestone\ (candidatos: fechamento de \GROQ-01..05\, \INT-AI-01..03\, \SEC-01\, \OBS-01\, \TST-01\, correção de \_serialize_job\ \duplicate_flagged_count\ e atualização dos 13 testes legados em \	est_chat_search_api.py\).
 
 ## What This Is
 
@@ -87,15 +68,18 @@ Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos —
 - ✓ Legenda Instagram editável/preenchida a partir da vaga com contador `N/2200` e bloqueio >2200 — Validated in Phase 30 (REVW-02)
 - ✓ Aviso de >30 hashtags e orientação CTA “link na bio” (links não clicáveis) na legenda Instagram — Validated in Phase 30 (REVW-03)
 - ✓ Preview da imagem exata pretendida para publicação Instagram antes de aprovar/publicar — Validated in Phase 30 (REVW-04)
-- ✓ Navegação admin explícita para `/admin` nas telas `/admin/paste`, `/admin/review`, `/admin/social-posts`, `/admin/integracoes` (label claro, foco visível, sem `router.back()`) — Implemented/automated in Phase 37 (NAV-01; human smoke pending)
+- ✓ Navegação admin explícita para \/admin\ nas telas \/admin/paste\, \/admin/review\, \/admin/social-posts\, \/admin/integracoes\ (label claro, foco visível, sem \
+outer.back()\) — Validated in v1.6 (Phase 37/38, NAV-01; CITY/SALR/SOCL)
+- ✓ Extração administrativa assíncrona sem limite de caracteres com chunking protegido, pré-processamento WhatsApp, lease no banco e merge D-14 in-place — Validated in Phase 39 (ADM-AI-01/02/03)
+- ✓ Outputs estruturados Groq, política de não alucinação, normalização pt-BR de salários/contatos e isolamento de lotes — Validated in Phase 40 (ADM-AI-05/06/07)
+- ✓ Detecção determinística de duplicidades e fluxo de revisão administrativa com contadores e evidência tipada — Validated in Phase 41 (ADM-AI-08/09; UAT 3/3)
+- ✓ Cobertura de atributos estruturados ADM-AI-04 auditada e fechada por evidência no schema atual sem novas colunas — Validated in Phase 44 (ADM-AI-04)
+- ✓ Busca conversacional pública em dois buckets (\exact\ + \pproximate\), memória multi-turno em \sessionStorage\, relaxamento leave-one-out e comparação de vagas — Implemented in Phases 42–43 (USR-AI-01..09; 13 legacy tests and live-Postgres checks noted in v1.7 audit)
 
 ### Active
 
-- [ ] **CHB-01**: Melhorar extração LLM de vagas de texto desestruturado (Whitelist Cities + normalized parsing)
-- [ ] **CHB-02**: Melhorar interface do chat no board público (mobile-first, UX improvements)
-- [ ] **CHB-03**: Adicionar indicadores de limitação e expected behavior ao chat
-- [ ] **CHB-04**: Melhorar classificação de cidade e intenção do usuário
-- [ ] **CHB-05**: UX improvements na experiência de chat (conversa natural, feedback)
+- [ ] **GROQ-01..05**: Otimização e gerenciamento de rate limits, configuração independente admin/usuário, eficiência de tokens e lotes (unmapped from v1.7)
+- [ ] **INT-AI-01..03 / SEC-01 / OBS-01 / TST-01**: Contrato compartilhado completo, segurança contra prompt injection, observabilidade e suíte/benchmark dedicada (unmapped from v1.7)
 
 ### Out of Scope
 
@@ -152,6 +136,10 @@ Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos —
 | Card fallback determinístico 1080x1350 JPEG + URL pública HTTPS versionada para mídia IG | Meta precisa de URL pública acessível; versionamento por hash evita mídia stale e mantém proveniência/preview exatos | ✓ Good (v1.5, IMAG-01/02/03) |
 | Ambiguidade IG não dispara auto-retry cego; rate/content limit tratado como estado acionável | Evita duplicação acidental e retry storm; exige reconciliação segura antes de nova tentativa | ✓ Good (v1.5, PUBL-04/05) |
 | Reconciliação de auditoria por evidência objetiva (Phase 33) | Fecha bookkeeping sem fabricar execução live; preserva histórico e separa handoffs operacionais | ✓ Good (v1.5) |
+| Extração admin assíncrona por lotes com lease no banco e merge D-14 in-place | Remove limite de caracteres sem timeout HTTP nem duplicação em complementos | ✓ Good (v1.7, Phase 39) |
+| Grounding-first e normalização pt-BR determinística pós-LLM | Evita alucinação de salário/contato e isola falhas por lote | ✓ Good (v1.7, Phase 40) |
+| ADM-AI-04 fechado por evidência no schema atual (sem novas colunas) | Preserva compatibilidade e evita migrations desnecessárias | ✓ Good (v1.7, Phase 44) |
+| Memória conversacional stateless no backend + `sessionStorage` por aba no frontend | Preserva privacidade sem persistência de sessão no servidor e permite chips/relaxamento determinísticos | ✓ Good (v1.7, Phase 43) |
 
 ## Evolution
 
@@ -174,4 +162,4 @@ This document evolves at phase transitions and milestone boundaries.
 
 ---
 
-_Last updated: 2026-12-06 after Phase 44 gap closure (ADM-AI-04 closed by evidence — existing schema + safe representations, no new columns)_
+_Last updated: 2026-12-06 after v1.7 milestone completion_

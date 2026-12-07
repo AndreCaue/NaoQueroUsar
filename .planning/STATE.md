@@ -2,33 +2,33 @@
 gsd_state_version: 1.0
 milestone: v1.7
 milestone_name: Chatbot Revisão e Melhoria
-status: ready_to_plan
-stopped_at: Phase 43 complete (3/3) — ready to discuss Phase 44
-last_updated: 2026-12-07T02:21:22.064Z
-last_activity: 2026-12-07 -- Phase 43 execution started
+status: Awaiting next milestone
+stopped_at: Phase 43 context gathered
+last_updated: "2026-12-07T02:42:46.317Z"
+last_activity: 2026-12-07 — Milestone v1.7 completed and archived
 progress:
   total_phases: 7
-  completed_phases: 5
+  completed_phases: 6
   total_plans: 25
   completed_plans: 24
-  percent: 71
+  percent: 86
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-03)
+See: .planning/PROJECT.md (updated 2026-12-06)
 
 **Core value:** Qualquer pessoa encontra uma vaga e o contato para se candidatar em segundos — sem cadastro, sem login, sem fricção.
-**Current focus:** Phase 44 — adm ai 04 structured attribute ownership schema evaluation
+**Current focus:** Planning next milestone (post-v1.7)
 
 ## Current Position
 
-Phase: 44
-Plan: Not started
-Status: Ready to plan
-Last activity: 2026-12-07
+Phase: Milestone v1.7 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-12-07 — Milestone v1.7 completed and archived
 
 ## Performance Metrics
 
@@ -155,6 +155,17 @@ Items acknowledged and deferred at milestone v1.6 close on 2026-12-03 (user sele
 | quick_task | 261111-krt-atualizar-next-16-4-6-eslint-9 | missing (known v1.3 CL-02 heuristic residual; re-acknowledged v1.6) |
 | quick_task | 261112-ttk-escape-hatch-turnstile-teste-em-prod | missing (known v1.3 CL-02 heuristic residual; PLAN-only deferred, re-acknowledged v1.6) |
 
+Items acknowledged and deferred at milestone v1.7 close on 2026-12-06 (user selected Acknowledge all & proceed anyway; see `.planning/milestones/v1.7-MILESTONE-AUDIT.md` for audit context):
+
+| Category | Item | Status |
+|----------|------|--------|
+| verification_gap | Phase 01 01-VERIFICATION.md | human_needed (legacy Phase 01 verification) |
+| quick_task | 261110-u28-bloquear-a-expressao-jacira-chavare-ao-c | missing (known v1.3 CL-02 heuristic residual; re-acknowledged v1.7) |
+| quick_task | 261110-uik-remover-jacira-chavare-do-texto-colado-s | missing (known v1.3 CL-02 heuristic residual; re-acknowledged v1.7) |
+| quick_task | 261111-krt-atualizar-next-16-4-6-eslint-9 | missing (known v1.3 CL-02 heuristic residual; re-acknowledged v1.7) |
+| quick_task | 261112-ttk-escape-hatch-turnstile-teste-em-prod | missing (known v1.3 CL-02 heuristic residual; PLAN-only deferred, re-acknowledged v1.7) |
+| quick_task | 261203-igy-privacidade-e-termos-para-integracao-met | missing (concluded quick task; audit-open heuristic re-acknowledged v1.7) |
+
 ### Quick Tasks Completed
 
 | Task | Disposition | Evidence |
@@ -174,5 +185,4 @@ Next: `/gsd-plan-phase 44` (ADM-AI-04 coverage audit) and/or `/gsd-plan-phase 42
 
 ## Operator Next Steps
 
-- Continue with research phase (if enabled) or proceed to requirements definition
-- `/gsd-discuss-phase 1` to start discussion for phase 1
+- Start the next milestone with /gsd-new-milestone

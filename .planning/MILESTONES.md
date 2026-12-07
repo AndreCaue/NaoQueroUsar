@@ -1,5 +1,33 @@
 # Milestones
 
+## v1.7 Chatbot Revisão e Melhoria (Shipped: 2026-12-07)
+
+**Phases completed:** 7 phases, 25 plans, 47 tasks
+
+**Key accomplishments:**
+
+- Verified foundational infra on mature EmpregaNoix codebase; applied safe dark-mode/env/index fixes without regressing v1.6 contracts.
+- Async extraction job persistence foundation with batch/discarded-item audit tables and polling-safe API contracts for high-volume admin pastes
+- Deterministic WhatsApp preprocessing and lossless protected-span chunking that produce a safe normalized LLM copy without mutating the original paste.
+- Per-batch Groq extraction seam with conservative multi-city split, complement-merge guardrails, same-input dedupe, and cumulative cap warnings for admin job runners.
+- Async admin extraction jobs with per-batch persisted processing, cancel/retry/stale-reclaim control, and D-15/D-16 discarded-item traceability exposed by polling endpoints.
+- Admin paste flow now creates async extraction jobs, polls per-batch status, and supports cancel/retry with cap and discarded-item evidence visibility.
+- D-14 complement batches now update the previously saved vacancy in place (with persisted target job_id context) instead of inserting duplicate merged jobs.
+- DB-leased extraction runner with orphan-job status resume, safe persist-failure stop, and overlap-safe admin polling
+- D-14 complement-merge fallbacks now degrade safely to manual-review rows (no NameError/crash) and DB-layer merge updates only missing fields without overwriting existing job data.
+- Deterministic pt-BR salary canonicalization/ambiguity assessment plus conservative email validation in a pure extraction semantic module, with internal salary provenance on JobCandidate.
+- Grounding-first extractor validation that canonicalizes evidenced salaries, cleans invalid contacts, preserves salary provenance, and flags zero-valid batches in pt-BR.
+- Runner-enforced D-15/D-13 batch outcome contract: zero-valid batches finish OK with explicit pt-BR alert and no invented rows, while invalid-schema batches fail in isolation with actionable errors.
+- Deterministic duplicate-evidence foundation with additive admin/extraction contracts and ADM-AI-08 unit coverage.
+- Admin review and extraction screens now expose typed duplicate evidence, review reasons, and operational counters while keeping the existing individual approve/edit/delete flow.
+- JSON-safe duplicate review evidence for real JSONB saves, plus Phase 41 scope reconciliation to the delivered duplicate-review workflow.
+- Stateless multi-turn intent memory with deterministic delta merge and equivalence/relation/fuzzy hybrid job matching
+- Leave-one-out relaxation diagnostics, deterministic pt-BR grounded responder, follow-up Q&A/comparisons over active published IDs, and additive `/public/chat-search` orchestration
+- Tab-isolated `sessionStorage` memory, removable active filter chips (`×`) + `"Nova pesquisa"`, clickable relaxation chips with real counts, explicit zero-exact warnings, separated alternatives, structured 2–3 job comparison blocks, and compactly enriched `ChatResultItem` cards
+- ADM-AI-04 fechado por evidência (Opção A): auditoria dos 8 grupos de atributos confirmou cobertura do núcleo no schema atual (fases 39/40) e lacunas restantes só como representação segura/decisão de produto, sem novas colunas.
+
+---
+
 ## v1.1 EmpregaNoix (Shipped: 2026-11-15)
 
 **Phases:** 7–13 (7 phases) | **Plans:** 21 | **Summaries:** 22  
@@ -171,28 +199,33 @@
 
 ---
 
-## v1.7 Chatbot Revisão e Melhoria (in progress)
+## v1.7 Chatbot Revisão e Melhoria (Shipped: 2026-12-06)
 
-**Phases:** 39–43 (5 phases)
-**Plans:** To be completed
-**Git range:** To be determined
-**Audit:** To be completed
+**Phases:** 39–44 (6 phases) | **Plans:** 23 | **Tasks:** 47
+**Git range:** `4f2ace0..HEAD` (129 commits, 190 files changed, +31,534/-1,458; 2026-12-03 → 2026-12-06)
+**Audit:** `.planning/milestones/v1.7-MILESTONE-AUDIT.md` — **gaps_found** (accepted at completion; 13/18 in-scope requirements satisfied, 5 partial)
 
-**Delivering:** Revisão e melhoria dos dois chatbots (administrativo e do usuário) com foco em precisão, confiabilidade, capacidade de processamento, inteligência contextual e eficiência, mantendo a utilização da Groq e priorizando recursos gratuitos.
+**Delivered (with accepted gaps):** Overhauled both administrative extraction and public conversational search chatbots on the free Groq tier — async chunked WhatsApp extraction without character limits, grounding-first structured outputs and pt-BR salary/contact normalization, deterministic duplicate evidence in admin review, two-bucket ranked NL search, stateless multi-turn intent memory with leave-one-out relaxation diagnostics and follow-up Q&A/comparisons, plus evidence-backed ADM-AI-04 schema ownership audit.
 
-**Target features:**
+**Key accomplishments:**
 
-- Melhorar extração LLM de vagas de texto desestruturado (WhatsApp/Telegram)
-- Melhorar interface do chat no board público
-- Adicionar mais indicadores de limitação/expected behavior
-- Melhorar classificação de cidade e intenção
-- UX improvements na experiência de chat
+1. **Async WhatsApp Extraction Engine (Phase 39):** Removed character limits with lossless protected-span chunking, deterministic preprocessing, DB-leased per-batch processing, cancel/retry/stale-reclaim controls, and safe in-place D-14 complement merges.
+2. **Structured Outputs & Grounding Policy (Phase 40):** Enforced strict JSON schema validation, deterministic pt-BR salary canonicalization with provenance, conservative contact cleaning, and zero-valid/invalid-schema batch isolation.
+3. **Admin Duplicate Detection & Review UX (Phase 41):** Added deterministic duplicate-evidence matching, typed review reasons, and operational counters without breaking the existing individual approve/edit/delete workflow.
+4. **Two-Bucket Conversational Search (Phase 42):** Built NL intent extraction/mapping and deterministic two-bucket (`exact` + `approximate`) ranked DB search with pt-BR match explanations.
+5. **Conversational Memory, Relaxation & Comparisons (Phase 43):** Implemented stateless multi-turn delta memory (`sessionStorage` tab-isolated), removable filter chips, leave-one-out relaxation counts, grounded zero-exact warnings, and structured 2–3 job comparisons.
+6. **ADM-AI-04 Schema Ownership Audit (Phase 44):** Closed ADM-AI-04 by objective evidence across 8 attribute groups using existing schema and safe representations without adding columns.
 
-**Key accomplishments (to be filled after completion):**
+**Known gaps / accepted residuals:**
 
-**Known gaps / deferred (to be filled after completion):**
+- `ADM-AI-04`, `USR-AI-01`, `USR-AI-02`, `USR-AI-03`, `USR-AI-05` marked partial in audit (`SUMMARY.md` `requirements-completed` frontmatter omitted; `REQUIREMENTS.md` checkboxes for `USR-AI-01..09` left `[ ] Pending` at close).
+- Integration gap: `backend/app/api/v1/extract.py` (`_serialize_job`) omits `duplicate_flagged_count`, so `ExtractForm.tsx` always renders `Duplicatas sinalizadas: 0`.
+- Test suite drift: 13 legacy Phase 41/42 tests in `backend/tests/test_chat_search_api.py` fail after Phase 43 `extract_and_merge_intent` / response contract changes; 21 live-Postgres DB-backed tests skipped locally.
+- Unmapped v1.7 backlog requirements (`GROQ-01..05`, `INT-AI-01..03`, `SEC-01`, `OBS-01`, `TST-01`) remain outside v1.7 audited scope for future milestone planning.
+- Nyquist non-compliant (41 compliant; 39/40/42/43 partial; 44 missing) and Phase 39/41 tech debt items documented in audit.
+- Known deferred items at close: 6 (see `STATE.md` Deferred Items) — Phase 01 `01-VERIFICATION.md [human_needed]` and 5 legacy quick tasks (`261110-u28`, `261110-uik`, `261111-krt`, `261112-ttk`, `261203-igy`).
 
-**Archives:** [v1.7-ROADMAP.md](./milestones/v1.7-ROADMAP.md), [v1.7-REQUIREMENTS.md](./milestones/v1.7-REQUIREMENTS.md), [v1.7-MILESTONE-AUDIT.md](./milestones/v1.7-MILESTONE-AUDIT.md)
+**Archives:** [v1.7-ROADMAP.md](./milestones/v1.7-ROADMAP.md), [v1.7-REQUIREMENTS.md](./milestones/v1.7-REQUIREMENTS.md), [v1.7-MILESTONE-AUDIT.md](./milestones/v1.7-MILESTONE-AUDIT.md), [v1.7-phases/](./milestones/v1.7-phases/)
 
 ---
 
