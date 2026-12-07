@@ -4,9 +4,22 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { chatSearch, getChatSearchStatus, ApiError } from "@/lib/api";
-import type { ChatSearchMatchItem, ChatSearchResponse, JobPublic } from "@/lib/api";
+import type {
+  ChatSearchMatchItem,
+  ChatSearchResponse,
+  JobPublic,
+  RelaxationSuggestion,
+  SearchCriteriaPayload,
+} from "@/lib/api";
 import { appliedParamsToBoardFilters, canApplyChatToBoard } from "@/lib/chatApply";
 import { getChatDetailCloseFocusTarget } from "@/lib/chatFocus";
+import {
+  clearChatSession,
+  extractActiveFilterChips,
+  loadChatSession,
+  removeFilterFromCriteria,
+  saveChatSession,
+} from "@/lib/chatSession";
 import { buildBoardHref } from "@/lib/filters";
 import { JobDetailDialog } from "@/components/board/JobDetailDialog";
 import { ChatComposer } from "./ChatComposer";
@@ -109,11 +122,49 @@ export function ChatWidget() {
   const [limit, setLimit] = useState(20);
   const [total, setTotal] = useState(0);
   const [selectedJob, setSelectedJob] = useState<JobPublic | null>(null);
+  const [activeCriteria, setActiveCriteria] = useState<SearchCriteriaPayload | null>(null);
+  const [shownJobIds, setShownJobIds] = useState<string[]>([]);
 
   const requestSeq = useRef(0);
   const activeRequestRef = useRef(0);
   const idRef = useRef(0);
   const detailTriggerRef = useRef<HTMLElement | null>(null);
+  const hydratedRef = useRef(false);
+
+  useEffect(() => {
+    const saved = loadChatSession();
+    if (saved) {
+      setTurns(saved.turns);
+      setActiveTurnId(saved.activeTurnId);
+      setActiveCriteria(saved.activeCriteria);
+      setShownJobIds(saved.shownJobIds);
+      setLastResponse(saved.lastResponse);
+      if (saved.lastResponse) {
+        const res = saved.lastResponse.results;
+        setItems(res.items ?? []);
+        setExactItems(res.exact_items ?? []);
+        setApproximateItems(res.approximate_items ?? []);
+        setExactTotal(res.exact_total ?? 0);
+        setApproximateTotal(res.approximate_total ?? 0);
+        setPage(res.page ?? 1);
+        setLimit(res.limit ?? 20);
+        setTotal(res.total ?? 0);
+      }
+      idRef.current = saved.turns.length;
+    }
+    hydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    saveChatSession({
+      turns,
+      activeTurnId,
+      activeCriteria,
+      shownJobIds,
+      lastResponse,
+    });
+  }, [turns, activeTurnId, activeCriteria, shownJobIds, lastResponse]);
 
   useEffect(() => {
     let cancelled = false;
@@ -135,6 +186,11 @@ export function ChatWidget() {
       cancelled = true;
     };
   }, []);
+
+  const activeChips = useMemo(
+    () => extractActiveFilterChips(activeCriteria),
+    [activeCriteria],
+  );
 
   const canApply = useMemo(() => {
     if (!lastResponse) return false;
@@ -175,7 +231,13 @@ export function ChatWidget() {
     setTurns((prev) => [...prev, { id: turnId, user: trimmed, status: "loading" }]);
 
     try {
-      const response = await chatSearch({ message: trimmed, page: 1, limit: 20 });
+      const response = await chatSearch({
+        message: trimmed,
+        page: 1,
+        limit: 20,
+        previous_criteria: activeCriteria,
+        shown_job_ids: shownJobIds.slice(0, 50),
+      });
       if (activeRequestRef.current !== seq) return;
 
       if (isChatDisabledResponse(response)) {
@@ -215,6 +277,17 @@ export function ChatWidget() {
       setPage(response.results.page ?? 1);
       setLimit(response.results.limit ?? 20);
       setTotal(response.results.total ?? 0);
+      setActiveCriteria(response.results.active_criteria ?? null);
+      if (response.results.turn_operation === "reset") {
+        setActiveCriteria(null);
+        setShownJobIds([]);
+      } else if ((response.results.items ?? []).length > 0) {
+        const nextIds = (response.results.items ?? []).map((j) => j.id);
+        setShownJobIds(nextIds.slice(0, 50));
+      } else if ((response.results.alternatives ?? []).length > 0) {
+        const altIds = (response.results.alternatives ?? []).map((a) => a.job.id);
+        setShownJobIds(altIds.slice(0, 50));
+      }
       setTurns((prev) =>
         prev.map((t) =>
           t.id === turnId ? { ...t, status: "done", response, error: undefined } : t,
@@ -263,6 +336,8 @@ export function ChatWidget() {
         message: queryAtStart,
         page: nextPage,
         limit,
+        previous_criteria: activeCriteria,
+        shown_job_ids: shownJobIds.slice(0, 50),
       });
       if (activeRequestRef.current !== seq) return;
       if (activeQuery !== queryAtStart || activeTurnId !== turnAtStart) return;
@@ -298,6 +373,10 @@ export function ChatWidget() {
       setPage(response.results.page ?? nextPage);
       setLimit(response.results.limit ?? limit);
       setTotal(response.results.total ?? total);
+      const addedIds = (response.results.items ?? []).map((j) => j.id);
+      if (addedIds.length > 0) {
+        setShownJobIds((prev) => Array.from(new Set([...prev, ...addedIds])).slice(0, 50));
+      }
     } catch (err) {
       if (activeRequestRef.current !== seq) return;
       if (activeQuery !== queryAtStart || activeTurnId !== turnAtStart) return;
@@ -324,10 +403,131 @@ export function ChatWidget() {
     setIsOpen(false);
   };
 
+  const runCriteriaAction = async (
+    nextCriteria: SearchCriteriaPayload,
+    label: string,
+  ) => {
+    if (isSending || !chatEnabled) return;
+    const turnId = `turn-${++idRef.current}`;
+    const seq = ++requestSeq.current;
+    activeRequestRef.current = seq;
+
+    setSendError(null);
+    setIsSending(true);
+    setActiveQuery(label);
+    setActiveTurnId(turnId);
+    setTurns((prev) => [...prev, { id: turnId, user: label, status: "loading" }]);
+
+    try {
+      const response = await chatSearch({
+        message: label,
+        page: 1,
+        limit: 20,
+        action: "apply_criteria",
+        criteria_override: nextCriteria,
+        previous_criteria: activeCriteria,
+        shown_job_ids: shownJobIds.slice(0, 50),
+      });
+      if (activeRequestRef.current !== seq) return;
+
+      setLastResponse(response);
+      setItems(response.results.items ?? []);
+      setExactItems(response.results.exact_items ?? []);
+      setApproximateItems(response.results.approximate_items ?? []);
+      setExactTotal(response.results.exact_total ?? 0);
+      setApproximateTotal(response.results.approximate_total ?? 0);
+      setPage(response.results.page ?? 1);
+      setLimit(response.results.limit ?? 20);
+      setTotal(response.results.total ?? 0);
+      setActiveCriteria(response.results.active_criteria ?? nextCriteria);
+      const nextIds =
+        (response.results.items ?? []).length > 0
+          ? (response.results.items ?? []).map((j) => j.id)
+          : (response.results.alternatives ?? []).map((a) => a.job.id);
+      setShownJobIds(nextIds.slice(0, 50));
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === turnId ? { ...t, status: "done", response, error: undefined } : t,
+        ),
+      );
+    } catch (err) {
+      if (activeRequestRef.current !== seq) return;
+      const msg =
+        err instanceof ApiError && err.message
+          ? err.message
+          : "Não foi possível atualizar os filtros agora.";
+      setSendError(msg);
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === turnId ? { ...t, status: "error", error: msg } : t,
+        ),
+      );
+    } finally {
+      if (activeRequestRef.current === seq) {
+        setIsSending(false);
+      }
+    }
+  };
+
+  const handleRemoveFilterChip = (chipKey: string) => {
+    if (!activeCriteria || isSending) return;
+    const next = removeFilterFromCriteria(activeCriteria, chipKey);
+    void runCriteriaAction(next, "Filtro removido");
+  };
+
+  const handleApplyRelaxation = (suggestion: RelaxationSuggestion) => {
+    if (isSending) return;
+    void runCriteriaAction(suggestion.relaxed_criteria, suggestion.label_ptbr);
+  };
+
+  const handleNewSearch = () => {
+    activeRequestRef.current = ++requestSeq.current;
+    setIsSending(false);
+    setIsLoadingMore(false);
+    setSendError(null);
+    setDraft("");
+    setTurns([]);
+    setActiveQuery(null);
+    setActiveTurnId(null);
+    setLastResponse(null);
+    setItems([]);
+    setExactItems([]);
+    setApproximateItems([]);
+    setExactTotal(0);
+    setApproximateTotal(0);
+    setPage(1);
+    setTotal(0);
+    setActiveCriteria(null);
+    setShownJobIds([]);
+    clearChatSession();
+  };
+
   const handleOpenDetail = (job: JobPublic, trigger?: HTMLElement | null) => {
     detailTriggerRef.current = trigger ?? null;
     setSelectedJob(job);
     syncVagaParam(job.id);
+  };
+
+  const handleOpenDetailById = (jobId: string, trigger?: HTMLElement | null) => {
+    const fromCurrent =
+      items.find((j) => j.id === jobId) ??
+      exactItems.find((e) => e.job.id === jobId)?.job ??
+      approximateItems.find((e) => e.job.id === jobId)?.job ??
+      lastResponse?.results.alternatives?.find((a) => a.job.id === jobId)?.job;
+    if (fromCurrent) {
+      handleOpenDetail(fromCurrent, trigger);
+      return;
+    }
+    for (let i = turns.length - 1; i >= 0; i -= 1) {
+      const res = turns[i].response?.results;
+      const found =
+        res?.items?.find((j) => j.id === jobId) ??
+        res?.alternatives?.find((a) => a.job.id === jobId)?.job;
+      if (found) {
+        handleOpenDetail(found, trigger);
+        return;
+      }
+    }
   };
 
   const handleCloseDetail = () => {
@@ -365,6 +565,10 @@ export function ChatWidget() {
         dismissible={!selectedJob}
         titleId="chat-panel-title"
         onClose={() => setIsOpen(false)}
+        activeChips={activeChips}
+        onRemoveChip={handleRemoveFilterChip}
+        onNewSearch={handleNewSearch}
+        showNewSearch={turns.length > 0 || activeChips.length > 0}
         composer={
           <ChatComposer
             draft={draft}
@@ -390,6 +594,8 @@ export function ChatWidget() {
           onLoadMore={() => void handleLoadMore()}
           onApplyToBoard={handleApplyToBoard}
           onOpenDetail={(job, trigger) => handleOpenDetail(job, trigger ?? null)}
+          onOpenDetailById={handleOpenDetailById}
+          onApplyRelaxation={handleApplyRelaxation}
           onManualSearch={handleManualSearch}
         />
         {sendError ? (

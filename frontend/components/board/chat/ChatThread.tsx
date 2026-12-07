@@ -1,6 +1,11 @@
 "use client";
 
-import type { ChatSearchMatchItem, ChatSearchResponse, JobPublic } from "@/lib/api";
+import type {
+  ChatSearchMatchItem,
+  ChatSearchResponse,
+  JobPublic,
+  RelaxationSuggestion,
+} from "@/lib/api";
 import { ChatInterpretation } from "./ChatInterpretation";
 import { ChatResultsList } from "./ChatResultsList";
 
@@ -27,6 +32,8 @@ interface ChatThreadProps {
   onLoadMore: () => void;
   onApplyToBoard: () => void;
   onOpenDetail: (job: JobPublic, trigger?: HTMLElement | null) => void;
+  onOpenDetailById?: (jobId: string, trigger?: HTMLElement | null) => void;
+  onApplyRelaxation?: (suggestion: RelaxationSuggestion) => void;
   onManualSearch: () => void;
 }
 
@@ -45,6 +52,8 @@ export function ChatThread({
   onLoadMore,
   onApplyToBoard,
   onOpenDetail,
+  onOpenDetailById,
+  onApplyRelaxation,
   onManualSearch,
 }: ChatThreadProps) {
   if (turns.length === 0) {
@@ -109,6 +118,7 @@ export function ChatThread({
                 {isActive ? (
                   <ChatResultsList
                     interpretation={turn.response.interpretation}
+                    results={turn.response.results}
                     items={items}
                     exactItems={exactItems}
                     approximateItems={approximateItems}
@@ -120,6 +130,8 @@ export function ChatThread({
                     onLoadMore={onLoadMore}
                     onApplyToBoard={onApplyToBoard}
                     onOpenDetail={onOpenDetail}
+                    onOpenDetailById={onOpenDetailById}
+                    onApplyRelaxation={onApplyRelaxation}
                     onManualSearch={onManualSearch}
                   />
                 ) : (
