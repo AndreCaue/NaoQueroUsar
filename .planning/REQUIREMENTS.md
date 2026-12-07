@@ -12,10 +12,10 @@
 
 ### Infraestrutura Centralizada de Analytics e GTM/GA4 (`ANLY`)
 
-- [ ] **ANLY-01**: Camada centralizada e tipada (`AnalyticsProvider`, `AnalyticsService`, `AnalyticsEventMap`, `AnalyticsConsent`, `trackEvent`, `trackPageView`) desacoplada dos componentes, sem chamadas diretas a `dataLayer` espalhadas.
-- [ ] **ANLY-02**: Integração única com Google Tag Manager (`NEXT_PUBLIC_GTM_ID`) e flag global (`NEXT_PUBLIC_ANALYTICS_ENABLED`), com `.env.example` atualizado e GA4 configurado dentro do GTM sem duplicidade.
-- [ ] **ANLY-03**: Compatibilidade com navegação SPA (`usePathname`) e SSR, carregamento assíncrono não bloqueante e resiliência a bloqueadores de anúncios / GTM indisponível.
-- [ ] **ANLY-04**: Sanitização de parâmetros e URLs (remoção de PII, e-mails, telefones, tokens e limite de 100 chars por valor GA4).
+- [x] **ANLY-01**: Camada centralizada e tipada (`AnalyticsProvider`, `AnalyticsService`, `AnalyticsEventMap`, `AnalyticsConsent`, `trackEvent`, `trackPageView`) desacoplada dos componentes, sem chamadas diretas a `dataLayer` espalhadas.
+- [x] **ANLY-02**: Integração única com Google Tag Manager (`NEXT_PUBLIC_GTM_ID`) e flag global (`NEXT_PUBLIC_ANALYTICS_ENABLED`), com `.env.example` atualizado e GA4 configurado dentro do GTM sem duplicidade.
+- [x] **ANLY-03**: Compatibilidade com navegação SPA (`usePathname`) e SSR, carregamento assíncrono não bloqueante e resiliência a bloqueadores de anúncios / GTM indisponível.
+- [x] **ANLY-04**: Sanitização de parâmetros e URLs (remoção de PII, e-mails, telefones, tokens e limite de 100 chars por valor GA4).
 
 ### Privacidade, Consent Mode v2 e Exclusão Interna (`PRIV`)
 
@@ -69,10 +69,10 @@
 |-------------|-------|--------|
 | AUDT-01 | Phase 45 | Complete |
 | AUDT-02 | Phase 45 | Complete |
-| ANLY-01 | Phase 46 | Pending |
-| ANLY-02 | Phase 46 | Pending |
-| ANLY-03 | Phase 46 | Pending |
-| ANLY-04 | Phase 46 | Pending |
+| ANLY-01 | Phase 46 | Complete |
+| ANLY-02 | Phase 46 | Complete |
+| ANLY-03 | Phase 46 | Complete |
+| ANLY-04 | Phase 46 | Complete |
 | PRIV-01 | Phase 47 | Pending |
 | PRIV-02 | Phase 47 | Pending |
 | PRIV-03 | Phase 47 | Pending |
