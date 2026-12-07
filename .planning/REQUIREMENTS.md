@@ -7,8 +7,8 @@
 
 ### Auditoria Técnica e Planejamento (`AUDT`)
 
-- [ ] **AUDT-01**: Auditoria integral da arquitetura atual (rotas, componentes, serviços, env vars, política de privacidade, SEO e estado dos chatbots) documentando gaps e dependências antes da implementação.
-- [ ] **AUDT-02**: Baseline de performance (LCP, INP, CLS, FCP, TTFB) registrado antes das alterações de analytics e SEO.
+- [x] **AUDT-01**: Auditoria integral da arquitetura atual (rotas, componentes, serviços, env vars, política de privacidade, SEO e estado dos chatbots) documentando gaps e dependências antes da implementação.
+- [x] **AUDT-02**: Baseline de performance (LCP, INP, CLS, FCP, TTFB) registrado antes das alterações de analytics e SEO.
 
 ### Infraestrutura Centralizada de Analytics e GTM/GA4 (`ANLY`)
 
@@ -67,8 +67,8 @@
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| AUDT-01 | Phase 45 | Pending |
-| AUDT-02 | Phase 45 | Pending |
+| AUDT-01 | Phase 45 | Complete |
+| AUDT-02 | Phase 45 | Complete |
 | ANLY-01 | Phase 46 | Pending |
 | ANLY-02 | Phase 46 | Pending |
 | ANLY-03 | Phase 46 | Pending |
