@@ -1089,3 +1089,321 @@ async def test_chat_search_phase42_two_buckets_salary_and_exclusions_mocked(monk
     _assert_no_contacts(res["items"])
     _assert_no_contacts([i["job"] for i in res["exact_items"]])
     _assert_no_contacts([i["job"] for i in res["approximate_items"]])
+
+
+async def test_chat_search_phase43_multi_turn_refine_and_remove_filter(monkeypatch):
+    import uuid
+    from httpx import ASGITransport, AsyncClient
+    from app.main import app
+    from app.db.session import get_session
+    from app.services.intent.memory import contract_with_merged_criteria, merge_turn_criteria
+    from app.services.intent.mapper import map_intent
+    from app.services.intent.schema import (
+        IntentLLMOutput,
+        IntentSalary,
+        SalaryOp,
+        TurnOperation,
+    )
+
+    now = datetime.now(timezone.utc)
+    j1 = Job(
+        id=uuid.uuid4(),
+        title="Auxiliar Administrativo",
+        company="Empresa A",
+        city=AMERICANA,
+        salary="R$ 2.800,00",
+        status=JobStatus.published,
+        created_at=now,
+        updated_at=now,
+        expires_at=now,
+    )
+    j2 = Job(
+        id=uuid.uuid4(),
+        title="Auxiliar Administrativo",
+        company="Empresa B",
+        city=AMERICANA,
+        salary="R$ 1.800,00",
+        status=JobStatus.published,
+        created_at=now,
+        updated_at=now,
+        expires_at=now,
+    )
+
+    llm_outputs = iter(
+        [
+            IntentLLMOutput(
+                q="Auxiliar Administrativo",
+                cities=[AMERICANA],
+                turn_operation=TurnOperation.NEW_SEARCH,
+            ),
+            IntentLLMOutput(
+                salary=IntentSalary(min=2500, min_op=SalaryOp.GTE),
+                turn_operation=TurnOperation.REFINE,
+            ),
+            IntentLLMOutput(
+                turn_operation=TurnOperation.REMOVE_FILTER,
+                remove_targets=["salary"],
+            ),
+        ]
+    )
+
+    async def fake_extract_merge(message, settings, *, previous_criteria=None, **kwargs):
+        cand = next(llm_outputs)
+        delta = map_intent(cand, raw_text=message)
+        merged, op, was_reset = merge_turn_criteria(previous_criteria, cand, delta, message)
+        return contract_with_merged_criteria(delta, merged, op), merged, op, was_reset
+
+    async def fake_candidates(*args, **kwargs):
+        return [j1, j2]
+
+    async def fake_session():
+        yield object()
+
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
+    monkeypatch.setattr("app.api.v1.public.extract_and_merge_intent", fake_extract_merge)
+    monkeypatch.setattr("app.api.v1.public.list_published_candidates", fake_candidates)
+    app.dependency_overrides[get_session] = fake_session
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            r1 = await ac.post(
+                "/api/v1/public/chat-search",
+                json={"message": "Quero auxiliar administrativo em Americana"},
+            )
+            assert r1.status_code == 200
+            c1 = r1.json()["results"]["active_criteria"]
+            assert r1.json()["results"]["exact_total"] == 2
+
+            r2 = await ac.post(
+                "/api/v1/public/chat-search",
+                json={"message": "Apenas acima de 2500", "previous_criteria": c1},
+            )
+            assert r2.status_code == 200
+            b2 = r2.json()["results"]
+            assert b2["exact_total"] == 1
+            assert b2["exact_items"][0]["job"]["id"] == str(j1.id)
+            assert b2["turn_operation"] == "refine"
+
+            r3 = await ac.post(
+                "/api/v1/public/chat-search",
+                json={"message": "Esquece o salário", "previous_criteria": b2["active_criteria"]},
+            )
+            assert r3.status_code == 200
+            b3 = r3.json()["results"]
+            assert b3["exact_total"] == 2
+            assert b3["active_criteria"]["salary"] is None
+            assert b3["turn_operation"] == "remove_filter"
+    finally:
+        app.dependency_overrides.pop(get_session, None)
+
+
+async def test_chat_search_phase43_apply_criteria_and_reset_bypass_llm(monkeypatch):
+    import uuid
+    from httpx import ASGITransport, AsyncClient
+    from app.main import app
+    from app.db.session import get_session
+
+    now = datetime.now(timezone.utc)
+    j1 = Job(
+        id=uuid.uuid4(),
+        title="Auxiliar Administrativo",
+        company="Empresa A",
+        city=AMERICANA,
+        salary="R$ 2.200,00",
+        status=JobStatus.published,
+        created_at=now,
+        updated_at=now,
+        expires_at=now,
+    )
+
+    llm_calls = 0
+
+    async def fail_if_called(*args, **kwargs):
+        nonlocal llm_calls
+        llm_calls += 1
+        raise AssertionError("Groq should be bypassed for apply_criteria and reset")
+
+    async def fake_candidates(*args, **kwargs):
+        return [j1]
+
+    async def fake_session():
+        yield object()
+
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
+    monkeypatch.setattr("app.api.v1.public.extract_and_merge_intent", fail_if_called)
+    monkeypatch.setattr("app.api.v1.public.list_published_candidates", fake_candidates)
+    app.dependency_overrides[get_session] = fake_session
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            r_apply = await ac.post(
+                "/api/v1/public/chat-search",
+                json={
+                    "action": "apply_criteria",
+                    "message": "Remover salário",
+                    "criteria_override": {"q": "Auxiliar Administrativo", "cities": [AMERICANA]},
+                },
+            )
+            assert r_apply.status_code == 200
+            assert r_apply.json()["interpretation"]["meta"].get("bypassed_llm") is True
+            assert r_apply.json()["results"]["exact_total"] == 1
+
+            r_reset = await ac.post(
+                "/api/v1/public/chat-search",
+                json={"action": "reset", "message": "Nova pesquisa"},
+            )
+            assert r_reset.status_code == 200
+            assert r_reset.json()["results"]["turn_operation"] == "reset"
+            assert "Contexto da conversa limpo" in r_reset.json()["results"]["assistant_message"]
+    finally:
+        app.dependency_overrides.pop(get_session, None)
+
+    assert llm_calls == 0
+
+
+async def test_chat_search_phase43_zero_results_relaxations_and_alternatives(monkeypatch):
+    import uuid
+    from httpx import ASGITransport, AsyncClient
+    from app.main import app
+    from app.db.session import get_session
+    from app.services.intent.memory import contract_with_merged_criteria
+    from app.services.intent.schema import (
+        CriterionMode,
+        SalaryCriteria,
+        SalaryOp,
+        SearchCriteria,
+        TurnOperation,
+    )
+
+    now = datetime.now(timezone.utc)
+    j_other_city = Job(
+        id=uuid.uuid4(),
+        title="Auxiliar Administrativo",
+        company="Empresa Americana",
+        city=AMERICANA,
+        salary="R$ 4.000,00",
+        status=JobStatus.published,
+        created_at=now,
+        updated_at=now,
+        expires_at=now,
+    )
+
+    criteria = SearchCriteria(
+        q="Auxiliar Administrativo",
+        cities=["Nova Odessa"],
+        salary=SalaryCriteria(min_amount=3500, min_op=SalaryOp.GTE, mode=CriterionMode.REQUIRED),
+    )
+
+    async def fake_extract_merge(*args, **kwargs):
+        base = build_empty_intent("auxiliar em nova odessa acima de 3500", reason_code="ok")
+        return contract_with_merged_criteria(base, criteria, TurnOperation.NEW_SEARCH), criteria, TurnOperation.NEW_SEARCH, False
+
+    async def fake_candidates(session, *, cities=None, sort="recentes", max_candidates=500):
+        if cities == ["Nova Odessa"]:
+            return []
+        return [j_other_city]
+
+    async def fake_session():
+        yield object()
+
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
+    monkeypatch.setattr("app.api.v1.public.extract_and_merge_intent", fake_extract_merge)
+    monkeypatch.setattr("app.api.v1.public.list_published_candidates", fake_candidates)
+    app.dependency_overrides[get_session] = fake_session
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            resp = await ac.post(
+                "/api/v1/public/chat-search",
+                json={"message": "auxiliar em nova odessa acima de 3500"},
+            )
+    finally:
+        app.dependency_overrides.pop(get_session, None)
+
+    assert resp.status_code == 200
+    res = resp.json()["results"]
+    assert res["exact_total"] == 0
+    assert res["approximate_total"] == 0
+    assert len(res["relaxations"]) == 1
+    assert res["relaxations"][0]["id"] == "drop_cities"
+    assert res["relaxations"][0]["result_count"] == 1
+    assert len(res["alternatives"]) == 1
+    assert res["alternatives"][0]["job"]["id"] == str(j_other_city.id)
+    assert "Não encontrei nenhuma vaga publicada" in res["assistant_message"]
+
+
+async def test_chat_search_phase43_followup_requeries_active_jobs_without_leaking_contacts(monkeypatch):
+    import uuid
+    from httpx import ASGITransport, AsyncClient
+    from app.main import app
+    from app.db.session import get_session
+    from app.services.intent.memory import contract_with_merged_criteria
+    from app.services.intent.schema import SearchCriteria, TurnOperation
+
+    now = datetime.now(timezone.utc)
+    active_id = uuid.uuid4()
+    expired_id = uuid.uuid4()
+    j_active = Job(
+        id=active_id,
+        title="Auxiliar Administrativo",
+        company="Empresa Ativa",
+        city=AMERICANA,
+        salary="R$ 2.700,00",
+        contact_email="privado@empresa.com",
+        contact_phone="(19) 99999-1111",
+        status=JobStatus.published,
+        created_at=now,
+        updated_at=now,
+        expires_at=now,
+    )
+
+    prev_criteria = SearchCriteria(q="Auxiliar Administrativo", cities=[AMERICANA])
+
+    async def fake_extract_merge(message, settings, *, previous_criteria=None, **kwargs):
+        base = build_empty_intent(message, reason_code="followup")
+        return (
+            contract_with_merged_criteria(base, prev_criteria, TurnOperation.FOLLOWUP_QUESTION),
+            prev_criteria,
+            TurnOperation.FOLLOWUP_QUESTION,
+            False,
+        )
+
+    async def fake_by_ids(session, job_ids):
+        # Simulates DB filtering out expired_id via _published_filters()
+        assert expired_id in job_ids
+        return [j_active]
+
+    async def fake_session():
+        yield object()
+
+    monkeypatch.setattr(get_settings(), "CHAT_SEARCH_ENABLED", True)
+    monkeypatch.setattr("app.api.v1.public.extract_and_merge_intent", fake_extract_merge)
+    monkeypatch.setattr("app.api.v1.public.list_published_by_ids", fake_by_ids)
+    app.dependency_overrides[get_session] = fake_session
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            r_sal = await ac.post(
+                "/api/v1/public/chat-search",
+                json={
+                    "message": "Qual paga melhor?",
+                    "previous_criteria": prev_criteria.model_dump(),
+                    "shown_job_ids": [str(active_id), str(expired_id)],
+                },
+            )
+            assert r_sal.status_code == 200
+            b_sal = r_sal.json()["results"]
+            assert b_sal["turn_operation"] == "followup_question"
+            assert "Auxiliar Administrativo" in b_sal["assistant_message"]
+
+            r_apply = await ac.post(
+                "/api/v1/public/chat-search",
+                json={
+                    "message": "Como me candidatar?",
+                    "previous_criteria": prev_criteria.model_dump(),
+                    "shown_job_ids": [str(active_id), str(expired_id)],
+                },
+            )
+            assert r_apply.status_code == 200
+            msg_apply = r_apply.json()["results"]["assistant_message"]
+            assert "Mostrar contato" in msg_apply
+            assert "privado@empresa.com" not in msg_apply
+            assert "(19) 99999-1111" not in msg_apply
+    finally:
+        app.dependency_overrides.pop(get_session, None)

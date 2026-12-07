@@ -11,14 +11,18 @@ from app.core.client_ip import UNKNOWN_IP, resolve_client_ip
 from app.core.config import get_settings
 from app.core.ratelimit import chat_search_limit, limiter, reveal_limit
 from app.crud import get_published, list_active_cities, list_published, list_published_candidates
+from app.crud.jobs import list_published_by_ids, score_published_trigrams
 from app.db.session import get_session
 from app.deps import get_turnstile_verifier
 from app.schemas.chat import (
+    ChatComparisonBlock,
+    ChatComparisonItem,
     ChatSearchMatchItem,
     ChatSearchRequest,
     ChatSearchResponse,
     ChatSearchResults,
     MatchMetadata,
+    RelaxationSuggestion,
 )
 from app.schemas.job import (
     ContactRevealResponse,
@@ -29,9 +33,17 @@ from app.schemas.job import (
 )
 from app.services.cities import resolve_city, resolve_sort
 from app.services.intent.mapper import build_empty_intent
-from app.services.intent.parser import extract_and_map_intent
-from app.services.intent.schema import FieldStatus, IntentContract, SearchCriteria
-from app.services.search import rank_search_results
+from app.services.intent.memory import contract_with_merged_criteria, sanitize_criteria
+from app.services.intent.parser import extract_and_map_intent, extract_and_merge_intent
+from app.services.intent.schema import FieldStatus, IntentContract, SearchCriteria, TurnOperation
+from app.services.search import (
+    RankedJob,
+    build_assistant_message,
+    collect_zero_result_alternatives,
+    diagnose_no_results,
+    handle_followup_question,
+    rank_search_results,
+)
 from app.services.social.image_media import VERSION_HASH_RE, get_or_build_public_asset
 from app.services.turnstile import TurnstileVerifier, turnstile_error_detail
 
@@ -296,6 +308,51 @@ async def reveal_contact(
     )
 
 
+def _to_match_item(ranked_job: RankedJob) -> tuple[JobPublic, ChatSearchMatchItem]:
+    """Convert RankedJob to (JobPublic, ChatSearchMatchItem) without leaking contacts."""
+    job_pub = JobPublic.model_validate(ranked_job.job)
+    bucket = "exact" if ranked_job.assessment.bucket == "exact" else "approximate"
+    match_item = ChatSearchMatchItem(
+        job=job_pub,
+        bucket=bucket,
+        match=MatchMetadata(
+            bucket=bucket,
+            confirmed=ranked_job.assessment.confirmed,
+            unknown=ranked_job.assessment.unknown,
+            conflicting_preferences=ranked_job.assessment.conflicting_preferences,
+            reasons_ptbr=ranked_job.assessment.reasons_ptbr,
+        ),
+    )
+    return job_pub, match_item
+
+
+def _build_reset_response(payload: ChatSearchRequest) -> ChatSearchResponse:
+    """Build deterministic reset response without calling Groq."""
+    reset_criteria = SearchCriteria()
+    base = build_empty_intent(payload.message or "reset", reason_code="reset")
+    reset_contract = contract_with_merged_criteria(base, reset_criteria, TurnOperation.RESET)
+    reset_contract.meta["bypassed_llm"] = True
+    assistant_message = build_assistant_message(
+        criteria=reset_criteria,
+        exact_total=0,
+        approximate_total=0,
+        relaxations=[],
+        is_reset=True,
+    )
+    return ChatSearchResponse(
+        interpretation=reset_contract,
+        results=ChatSearchResults(
+            items=[],
+            page=payload.page,
+            limit=payload.limit,
+            total=0,
+            assistant_message=assistant_message,
+            active_criteria=reset_criteria,
+            turn_operation=TurnOperation.RESET.value,
+        ),
+    )
+
+
 @router.post("/chat-search", response_model=ChatSearchResponse)
 @limiter.limit(chat_search_limit)
 async def chat_search(
@@ -303,7 +360,7 @@ async def chat_search(
     payload: ChatSearchRequest,
     session: AsyncSession = Depends(get_session),
 ) -> ChatSearchResponse:
-    """Busca pública por linguagem natural com interpretação transparente (API-01..03)."""
+    """Busca pública por linguagem natural com memória multi-turn, relaxamento e follow-up."""
     settings = get_settings()
     chat_timeout = getattr(settings, "CHAT_SEARCH_INTENT_TIMEOUT_SECONDS", 12)
     start = time.perf_counter()
@@ -313,7 +370,11 @@ async def chat_search(
     total_count = 0
 
     try:
-        if not payload.message or not payload.message.strip():
+        if payload.action == "reset":
+            outcome = "reset"
+            return _build_reset_response(payload)
+
+        if payload.action == "search" and (not payload.message or not payload.message.strip()):
             outcome = "error"
             reason = "invalid_message"
             raise HTTPException(status_code=400, detail="Mensagem inválida para busca por chat.")
@@ -332,68 +393,166 @@ async def chat_search(
             return ChatSearchResponse(
                 interpretation=disabled,
                 results=ChatSearchResults(
-                    items=[], page=payload.page, limit=payload.limit, total=0
+                    items=[],
+                    page=payload.page,
+                    limit=payload.limit,
+                    total=0,
+                    assistant_message=_CHAT_GUIDANCE_DISABLED,
                 ),
             )
 
-        try:
-            contract = await extract_and_map_intent(
-                payload.message, settings, timeout_seconds=chat_timeout
+        if payload.action == "apply_criteria":
+            merged_criteria = sanitize_criteria(payload.criteria_override)
+            base_contract = build_empty_intent(
+                payload.message or "apply_criteria",
+                reason_code="applied_override",
             )
-        except Exception as exc:  # noqa: BLE001 - fallback controlado (D-08/D-09)
-            logger.warning("chat_search_intent_failed", extra={"reason": type(exc).__name__})
-            is_timeout = isinstance(exc, (asyncio.TimeoutError, TimeoutError)) or "timeout" in str(exc).lower()
-            reason_code = "timeout" if is_timeout else "llm_unavailable"
-            guidance = _CHAT_GUIDANCE_LLM
-            outcome = "degraded"
-            reason = reason_code
-            results_count = 0
-            total_count = 0
-            degraded = _chat_degraded_contract(
-                payload.message,
-                reason_code,
-                guidance,
+            contract = contract_with_merged_criteria(
+                base_contract, merged_criteria, TurnOperation.REFINE
             )
-            return ChatSearchResponse(
-                interpretation=degraded,
-                results=ChatSearchResults(
-                    items=[], page=payload.page, limit=payload.limit, total=0
-                ),
-            )
+            contract.meta["bypassed_llm"] = True
+            turn_op = TurnOperation.REFINE
+        else:
+            try:
+                contract, merged_criteria, turn_op, was_reset = await extract_and_merge_intent(
+                    payload.message,
+                    settings,
+                    previous_criteria=payload.previous_criteria,
+                    timeout_seconds=chat_timeout,
+                )
+            except Exception as exc:  # noqa: BLE001 - fallback controlado (D-08/D-09)
+                logger.warning("chat_search_intent_failed", extra={"reason": type(exc).__name__})
+                is_timeout = isinstance(exc, (asyncio.TimeoutError, TimeoutError)) or "timeout" in str(exc).lower()
+                reason_code = "timeout" if is_timeout else "llm_unavailable"
+                guidance = _CHAT_GUIDANCE_LLM
+                outcome = "degraded"
+                reason = reason_code
+                results_count = 0
+                total_count = 0
+                degraded = _chat_degraded_contract(
+                    payload.message,
+                    reason_code,
+                    guidance,
+                )
+                return ChatSearchResponse(
+                    interpretation=degraded,
+                    results=ChatSearchResults(
+                        items=[],
+                        page=payload.page,
+                        limit=payload.limit,
+                        total=0,
+                        assistant_message=guidance,
+                        active_criteria=sanitize_criteria(payload.previous_criteria) if payload.previous_criteria else None,
+                    ),
+                )
 
-        if contract is None or _is_effectively_no_params(contract):
-            outcome = "degraded"
-            reason = "no_extractable_params"
-            results_count = 0
-            total_count = 0
-            degraded = _chat_degraded_contract(
-                payload.message,
-                "no_extractable_params",
-                _CHAT_GUIDANCE_NO_PARAMS,
-                limitation="no_extractable_params",
-            )
-            return ChatSearchResponse(
-                interpretation=degraded,
-                results=ChatSearchResults(
-                    items=[], page=payload.page, limit=payload.limit, total=0
-                ),
-            )
+            if was_reset or turn_op == TurnOperation.RESET:
+                outcome = "reset"
+                return _build_reset_response(payload)
+
+            if turn_op == TurnOperation.FOLLOWUP_QUESTION:
+                shown_jobs = await list_published_by_ids(session, payload.shown_job_ids)
+                followup_res = handle_followup_question(payload.message, shown_jobs)
+                filtered_pub: list[JobPublic] = []
+                filtered_match: list[ChatSearchMatchItem] = []
+                for job in followup_res.filtered_jobs:
+                    job_pub = JobPublic.model_validate(job)
+                    filtered_pub.append(job_pub)
+                    filtered_match.append(
+                        ChatSearchMatchItem(
+                            job=job_pub,
+                            bucket="exact",
+                            match=MatchMetadata(
+                                bucket="exact",
+                                reasons_ptbr=["Corresponde ao filtro sobre as vagas listadas"],
+                            ),
+                        )
+                    )
+                comparison_block = (
+                    ChatComparisonBlock(
+                        summary=followup_res.comparison_summary,
+                        items=[
+                            ChatComparisonItem(
+                                job_id=item.job_id,
+                                title=item.title,
+                                company=item.company,
+                                city=item.city,
+                                salary=item.salary,
+                                work_mode=item.work_mode,
+                                contract_type=item.contract_type,
+                                benefits=item.benefits,
+                                requirements=item.requirements,
+                                schedule=item.schedule,
+                            )
+                            for item in followup_res.comparison_items
+                        ],
+                    )
+                    if followup_res.comparison_items
+                    else None
+                )
+                outcome = "followup"
+                results_count = len(filtered_pub)
+                total_count = len(filtered_pub)
+                return ChatSearchResponse(
+                    interpretation=contract,
+                    results=ChatSearchResults(
+                        items=filtered_pub,
+                        page=1,
+                        limit=payload.limit,
+                        total=len(filtered_pub),
+                        exact_items=filtered_match,
+                        exact_total=len(filtered_match),
+                        comparison=comparison_block,
+                        assistant_message=followup_res.assistant_message,
+                        active_criteria=merged_criteria,
+                        turn_operation=TurnOperation.FOLLOWUP_QUESTION.value,
+                    ),
+                )
+
+            if contract is None or _is_effectively_no_params(contract):
+                outcome = "degraded"
+                reason = "no_extractable_params"
+                results_count = 0
+                total_count = 0
+                degraded = _chat_degraded_contract(
+                    payload.message,
+                    "no_extractable_params",
+                    _CHAT_GUIDANCE_NO_PARAMS,
+                    limitation="no_extractable_params",
+                )
+                return ChatSearchResponse(
+                    interpretation=degraded,
+                    results=ChatSearchResults(
+                        items=[],
+                        page=payload.page,
+                        limit=payload.limit,
+                        total=0,
+                        assistant_message=_CHAT_GUIDANCE_NO_PARAMS,
+                        active_criteria=merged_criteria,
+                        turn_operation=turn_op.value,
+                    ),
+                )
 
         contract = _apply_approx_guidance(contract)
         applied = contract.applied_params
-        sort_order = applied.sort or "recentes"
-        cities_filter = applied.cities or ([applied.city] if applied.city else None)
+        sort_order = merged_criteria.sort or applied.sort or "recentes"
+        cities_filter = merged_criteria.cities or None
         candidates = await list_published_candidates(
             session,
             cities=cities_filter,
             sort=sort_order,
         )
-        criteria = applied.criteria or SearchCriteria(
-            q=applied.q,
-            cities=list(cities_filter or []),
-            sort=applied.sort,
+        trigram_scores = (
+            await score_published_trigrams(session, merged_criteria.q, [j.id for j in candidates])
+            if merged_criteria.q
+            else None
         )
-        ranked = rank_search_results(candidates, criteria, sort=sort_order)
+        ranked = rank_search_results(
+            candidates,
+            merged_criteria,
+            sort=sort_order,
+            trigram_scores=trigram_scores,
+        )
         combined = ranked.exact + ranked.approximate
         exact_total = len(ranked.exact)
         approximate_total = len(ranked.approximate)
@@ -407,24 +566,46 @@ async def chat_search(
         approximate_items: list[ChatSearchMatchItem] = []
 
         for r in page_slice:
-            job_pub = JobPublic.model_validate(r.job)
+            job_pub, match_item = _to_match_item(r)
             page_items.append(job_pub)
-            bucket = "exact" if r.assessment.bucket == "exact" else "approximate"
-            match_item = ChatSearchMatchItem(
-                job=job_pub,
-                bucket=bucket,
-                match=MatchMetadata(
-                    bucket=bucket,
-                    confirmed=r.assessment.confirmed,
-                    unknown=r.assessment.unknown,
-                    conflicting_preferences=r.assessment.conflicting_preferences,
-                    reasons_ptbr=r.assessment.reasons_ptbr,
-                ),
-            )
-            if bucket == "exact":
+            if match_item.bucket == "exact":
                 exact_items.append(match_item)
             else:
                 approximate_items.append(match_item)
+
+        relaxations_raw = []
+        alternatives_items: list[ChatSearchMatchItem] = []
+        if exact_total == 0:
+            all_candidates = (
+                await list_published_candidates(session, cities=None, sort=sort_order)
+                if merged_criteria.cities
+                else candidates
+            )
+            relaxations_raw = diagnose_no_results(merged_criteria, all_candidates, sort=sort_order)
+            if approximate_total == 0:
+                alt_ranked = collect_zero_result_alternatives(
+                    merged_criteria, all_candidates, sort=sort_order
+                )
+                alternatives_items = [_to_match_item(r)[1] for r in alt_ranked]
+
+        relaxation_suggestions = [
+            RelaxationSuggestion(
+                id=opt.id,
+                label_ptbr=opt.label_ptbr,
+                result_count=opt.result_count,
+                exact_count=opt.exact_count,
+                approximate_count=opt.approximate_count,
+                relaxed_criteria=opt.relaxed_criteria,
+            )
+            for opt in relaxations_raw
+        ]
+        assistant_message = build_assistant_message(
+            criteria=merged_criteria,
+            exact_total=exact_total,
+            approximate_total=approximate_total,
+            relaxations=relaxations_raw,
+            alternatives_count=len(alternatives_items),
+        )
 
         outcome = "success"
         reason = None
@@ -441,6 +622,11 @@ async def chat_search(
                 approximate_items=approximate_items,
                 exact_total=exact_total,
                 approximate_total=approximate_total,
+                alternatives=alternatives_items,
+                relaxations=relaxation_suggestions,
+                assistant_message=assistant_message,
+                active_criteria=merged_criteria,
+                turn_operation=turn_op.value,
             ),
         )
     except HTTPException:
