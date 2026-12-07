@@ -4,8 +4,6 @@ import * as publicEnv from "@/lib/publicEnv";
 import { AnalyticsService, trackEvent, trackPageView } from "./service";
 
 describe("AnalyticsService", () => {
-  const originalNodeEnv = process.env.NODE_ENV;
-
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.stubGlobal("window", {
@@ -18,7 +16,7 @@ describe("AnalyticsService", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    process.env.NODE_ENV = originalNodeEnv;
+    vi.unstubAllEnvs();
   });
 
   it("returns silently on SSR when window is undefined", () => {
@@ -85,7 +83,7 @@ describe("AnalyticsService", () => {
   });
 
   it("is resilient when dataLayer.push throws (e.g. ad-blocker frozen array) (D-01)", () => {
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     vi.stubGlobal("window", {
@@ -108,7 +106,7 @@ describe("AnalyticsService", () => {
   });
 
   it("logs console.debug with [Analytics] in development mode (D-04)", () => {
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     const debugSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
 
     trackEvent("search_no_results", {
