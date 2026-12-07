@@ -1,6 +1,7 @@
 import type { Viewport } from "next";
 
 import "./globals.css";
+import { AnalyticsProvider } from "@/lib/analytics";
 
 export const viewport: Viewport = {
   themeColor: "#0f0a1a",
@@ -14,7 +15,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="pt-BR" className="dark">
-      <body>{children}</body>
+      <body>
+        <AnalyticsProvider>{children}</AnalyticsProvider>
+      </body>
     </html>
   );
 }
