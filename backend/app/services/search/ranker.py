@@ -36,6 +36,12 @@ def compute_job_score(assessment: MatchAssessment, criteria: SearchCriteria) -> 
         score += RANKING_WEIGHTS["q_exact"]
     elif assessment.q_match_type == "tokens":
         score += RANKING_WEIGHTS["q_tokens"]
+    elif assessment.q_match_type == "equivalent":
+        score += RANKING_WEIGHTS["q_equivalent"]
+    elif assessment.q_match_type == "related":
+        score += RANKING_WEIGHTS["q_related"]
+    elif assessment.q_match_type == "fuzzy":
+        score += RANKING_WEIGHTS["q_fuzzy"]
     elif assessment.q_match_type == "synonym":
         score += RANKING_WEIGHTS["q_synonym"]
 
@@ -91,13 +97,15 @@ def rank_search_results(
     criteria: SearchCriteria,
     *,
     sort: str = "recentes",
+    trigram_scores: dict[str, float] | None = None,
 ) -> RankedSearchOutput:
     """Evaluate, filter excluded jobs, and rank exact and approximate buckets."""
     exact: list[RankedJob] = []
     approximate: list[RankedJob] = []
 
     for job in jobs:
-        assessment = evaluate_job_match(job, criteria)
+        t_score = trigram_scores.get(str(getattr(job, "id", ""))) if trigram_scores else None
+        assessment = evaluate_job_match(job, criteria, trigram_score=t_score)
         if assessment.bucket == "excluded":
             continue
         score = compute_job_score(assessment, criteria)

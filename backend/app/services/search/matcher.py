@@ -5,21 +5,23 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from typing import Any, Literal
 
 from app.services.intent.schema import CriterionMode, GroupCriteria, SearchCriteria
 from app.services.search.config import (
     BENEFIT_PATTERNS,
     CONTRACT_PATTERNS,
+    EQUIVALENT_SYNONYM_GROUPS,
     EXPERIENCE_NO_EXP_PATTERNS,
     EXPERIENCE_REQUIRED_PATTERNS,
-    SYNONYM_FAMILIES,
+    RELATED_ROLE_FAMILIES,
     WORK_MODE_PATTERNS,
 )
 from app.services.search.salary import evaluate_salary_criterion, parse_salary_evidence
 
 MatchBucket = Literal["exact", "approximate", "excluded"]
-QMatchType = Literal["none", "exact", "tokens", "synonym"]
+QMatchType = Literal["none", "exact", "tokens", "equivalent", "related", "fuzzy"]
 
 _STOPWORDS = {"de", "da", "do", "das", "dos", "e", "em", "na", "no", "para", "com", "ou", "a", "o"}
 
@@ -91,7 +93,47 @@ def _build_detail_text(job: Any) -> str:
     return normalize_text(" ".join(p for p in parts if p))
 
 
-def _match_q(q: str, title_norm: str, full_norm: str) -> QMatchType:
+def _trigrams(text: str) -> set[str]:
+    """Return pg_trgm-compatible padded 3-grams for pure-Python fuzzy fallback."""
+    s = normalize_text(text)
+    if not s:
+        return set()
+    padded = f"  {s} "
+    return {padded[i : i + 3] for i in range(len(padded) - 2)}
+
+
+def fuzzy_similarity(query_norm: str, target_norm: str) -> float:
+    """Compute deterministic similarity in [0, 1] using 3-gram Jaccard + SequenceMatcher."""
+    q = normalize_text(query_norm)
+    t = normalize_text(target_norm)
+    if not q or not t:
+        return 0.0
+    q_tri = _trigrams(q)
+    t_tri = _trigrams(t)
+    union = q_tri | t_tri
+    jaccard = (len(q_tri & t_tri) / len(union)) if union else 0.0
+    seq_ratio = SequenceMatcher(None, q, t).ratio()
+    return 0.65 * jaccard + 0.35 * seq_ratio
+
+
+def _match_phrase_groups(q_norm: str, full_norm: str, groups: tuple[tuple[str, ...], ...]) -> bool:
+    for group in groups:
+        norm_phrases = [normalize_text(p) for p in group]
+        norm_phrases = [p for p in norm_phrases if p]
+        if any(phrase == q_norm or re.search(rf"\b{re.escape(phrase)}\b", q_norm) for phrase in norm_phrases):
+            for candidate_phrase in norm_phrases:
+                if re.search(rf"\b{re.escape(candidate_phrase)}\b", full_norm):
+                    return True
+    return False
+
+
+def _match_q(
+    q: str,
+    title_norm: str,
+    full_norm: str,
+    *,
+    trigram_score: float | None = None,
+) -> QMatchType:
     q_norm = normalize_text(q)
     if not q_norm:
         return "none"
@@ -103,12 +145,21 @@ def _match_q(q: str, title_norm: str, full_norm: str) -> QMatchType:
     if tokens and all(re.search(rf"\b{re.escape(t)}\b", full_norm) for t in tokens):
         return "tokens"
 
-    # Controlled synonym families (D-09)
-    for family in SYNONYM_FAMILIES:
-        if any(phrase == q_norm or re.search(rf"\b{re.escape(phrase)}\b", q_norm) for phrase in family):
-            for candidate_phrase in family:
-                if re.search(rf"\b{re.escape(candidate_phrase)}\b", full_norm):
-                    return "synonym"
+    if _match_phrase_groups(q_norm, full_norm, EQUIVALENT_SYNONYM_GROUPS):
+        return "equivalent"
+
+    if _match_phrase_groups(q_norm, full_norm, RELATED_ROLE_FAMILIES):
+        return "related"
+
+    if len(q_norm) >= 4:
+        if trigram_score is not None and trigram_score >= 0.42:
+            return "fuzzy"
+        if title_norm and fuzzy_similarity(q_norm, title_norm) >= 0.62:
+            return "fuzzy"
+        title_tokens = [tok for tok in title_norm.split() if len(tok) >= 4]
+        if any(fuzzy_similarity(q_norm, tok) >= 0.72 for tok in title_tokens):
+            return "fuzzy"
+
     return "none"
 
 
@@ -186,7 +237,12 @@ def _evaluate_group(
     return is_excluded, has_unknown, has_confirmed
 
 
-def evaluate_job_match(job: Any, criteria: SearchCriteria) -> MatchAssessment:
+def evaluate_job_match(
+    job: Any,
+    criteria: SearchCriteria,
+    *,
+    trigram_score: float | None = None,
+) -> MatchAssessment:
     """Evaluate a job deterministically into exact, approximate, or excluded."""
     confirmed: list[str] = []
     unknown: list[str] = []
@@ -194,7 +250,8 @@ def evaluate_job_match(job: Any, criteria: SearchCriteria) -> MatchAssessment:
     reasons: list[str] = []
     has_unknown_required = False
 
-    title_norm = normalize_text(_job_field(job, "title"))
+    job_title = _job_field(job, "title")
+    title_norm = normalize_text(job_title)
     full_norm = _build_full_text(job)
     detail_norm = _build_detail_text(job)
     benefits_norm = normalize_text(_job_field(job, "benefits"))
@@ -205,7 +262,7 @@ def evaluate_job_match(job: Any, criteria: SearchCriteria) -> MatchAssessment:
     # 1. Role / q
     q_match: QMatchType = "none"
     if criteria.q:
-        q_match = _match_q(criteria.q, title_norm, full_norm)
+        q_match = _match_q(criteria.q, title_norm, full_norm, trigram_score=trigram_score)
         if q_match == "none":
             return MatchAssessment(bucket="excluded", reasons_ptbr=["Cargo/palavras-chave não encontrados"])
         if q_match == "exact":
@@ -214,10 +271,17 @@ def evaluate_job_match(job: Any, criteria: SearchCriteria) -> MatchAssessment:
         elif q_match == "tokens":
             confirmed.append("q")
             reasons.append("Palavras-chave do cargo encontradas")
+        elif q_match == "equivalent":
+            confirmed.append("q")
+            reasons.append("Cargo equivalente compatível")
+        elif q_match == "related":
+            has_unknown_required = True
+            unknown.append("q_related")
+            reasons.append(f"Cargo relacionado: {job_title or 'vaga similar'}")
         else:
             has_unknown_required = True
-            unknown.append("q_synonym")
-            reasons.append("Cargo relacionado por sinonímia")
+            unknown.append("q_fuzzy")
+            reasons.append(f"Correspondência aproximada por similaridade: {job_title or 'vaga similar'}")
 
     # 2. Cities (OR within list)
     city_confirmed = False

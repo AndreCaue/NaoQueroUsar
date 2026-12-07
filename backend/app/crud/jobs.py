@@ -16,6 +16,8 @@ PUBLISHED_TTL = timedelta(days=14)
 __all__ = [
     "list_published",
     "list_published_candidates",
+    "list_published_by_ids",
+    "score_published_trigrams",
     "get_published",
     "list_active_cities",
     "bulk_create_pending",
@@ -128,6 +130,56 @@ async def list_published_candidates(
     return list((await session.scalars(stmt)).all())
 
 
+async def list_published_by_ids(
+    session: AsyncSession,
+    job_ids: list[uuid.UUID],
+) -> list[Job]:
+    """Re-query only published, non-expired jobs for the given IDs, preserving order (INT-AI-03)."""
+    if not job_ids:
+        return []
+    filters = _published_filters(q=None, city=None, cities=None)
+    stmt = select(Job).where(*filters, Job.id.in_(job_ids))
+    rows = list((await session.scalars(stmt)).all())
+    by_id = {row.id: row for row in rows}
+    ordered: list[Job] = []
+    seen: set[uuid.UUID] = set()
+    for jid in job_ids:
+        if jid in seen:
+            continue
+        seen.add(jid)
+        job = by_id.get(jid)
+        if job is not None:
+            ordered.append(job)
+    return ordered
+
+
+async def score_published_trigrams(
+    session: AsyncSession,
+    q: str,
+    job_ids: list[uuid.UUID],
+) -> dict[str, float]:
+    """Compute Postgres pg_trgm similarity scores safely, returning {} on non-Postgres or error."""
+    term = (q or "").strip()
+    if not term or not job_ids:
+        return {}
+    bind = session.get_bind() if hasattr(session, "get_bind") else getattr(session, "bind", None)
+    dialect_name = getattr(getattr(bind, "dialect", None), "name", None)
+    if dialect_name != "postgresql":
+        return {}
+    try:
+        norm_q = func.immutable_unaccent(func.lower(term))
+        sim_expr = func.greatest(
+            func.similarity(Job.search_text, norm_q),
+            func.word_similarity(norm_q, Job.search_text),
+        )
+        filters = _published_filters(q=None, city=None, cities=None)
+        stmt = select(Job.id, sim_expr).where(*filters, Job.id.in_(job_ids))
+        result = await session.execute(stmt)
+        return {str(row[0]): float(row[1] or 0.0) for row in result.all()}
+    except Exception:  # noqa: BLE001 - safe fallback when pg_trgm/immutable_unaccent unavailable
+        return {}
+
+
 async def list_active_cities(session: AsyncSession) -> list[str]:
     """Return supported city slugs in fixed pt-BR order (Phase 34 D-13/B1-a).
 
@@ -208,23 +260,6 @@ async def list_by_status(
     items = list((await session.scalars(items_stmt)).all())
     total = int((await session.scalar(count_stmt)) or 0)
     return items, total
-
-
-async def list_published_candidates(
-    session: AsyncSession,
-    *,
-    cities: list[str] | None = None,
-    sort: str = "recentes",
-    max_candidates: int = 500,
-) -> list[Job]:
-    """Return bounded published, non-expired Job candidates for deterministic ranking."""
-    filters = _published_filters(q=None, city=None, cities=cities)
-    oldest_first = sort == "antigas"
-    direction = Job.created_at.asc() if oldest_first else Job.created_at.desc()
-    tie_break = Job.id.asc() if oldest_first else Job.id.desc()
-
-    stmt = select(Job).where(*filters).order_by(direction, tie_break).limit(max_candidates)
-    return list((await session.scalars(stmt)).all())
 
 
 async def get_job(session: AsyncSession, job_id: uuid.UUID) -> Job | None:

@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Final
 
-CONFIG_VERSION: Final[str] = "42.1"
+CONFIG_VERSION: Final[str] = "43.1"
 
 # Layered weights (D-10, D-11):
 # role/q > city > salary > contract/work_mode/experience > benefits > soft_signals
@@ -17,7 +17,10 @@ CONFIG_VERSION: Final[str] = "42.1"
 RANKING_WEIGHTS: Final[dict[str, float]] = {
     "q_exact": 120.0,
     "q_tokens": 90.0,
+    "q_equivalent": 80.0,
     "q_synonym": 55.0,
+    "q_related": 50.0,
+    "q_fuzzy": 35.0,
     "city": 40.0,
     "salary": 30.0,
     "contract_type": 20.0,
@@ -29,13 +32,28 @@ RANKING_WEIGHTS: Final[dict[str, float]] = {
     "preference_conflict_penalty": -15.0,
 }
 
-# Controlled synonym families (D-09, USR-AI-04) - normalized lowercase unaccented phrases
+# Equivalent role synonyms eligible for exact bucket (Phase 43 D-14)
+EQUIVALENT_SYNONYM_GROUPS: Final[tuple[tuple[str, ...], ...]] = (
+    ("auxiliar administrativo", "aux administrativo", "aux. administrativo", "assistente administrativo", "assist. adm", "aux. adm"),
+    ("desenvolvedor react", "dev react", "desenvolvedor frontend", "dev frontend", "frontend", "front-end", "front end"),
+    ("operador de caixa", "atendente de caixa"),
+    ("auxiliar de estoque", "estoquista", "auxiliar de almoxarifado"),
+    ("primeiro emprego", "sem experiencia"),
+    ("vendedor", "vendedora", "consultor de vendas"),
+)
+
+# Broader related role families routed to approximate bucket (Phase 43 D-14)
+RELATED_ROLE_FAMILIES: Final[tuple[tuple[str, ...], ...]] = (
+    ("auxiliar administrativo", "recepcionista", "secretaria", "assistente financeiro", "auxiliar de escritorio", "administrativo", "adm"),
+    ("operador de caixa", "atendente de loja", "balconista", "vendedor", "repositor", "atendente", "caixa"),
+    ("auxiliar de estoque", "auxiliar de logistica", "conferente", "separador", "empilhador", "almoxarife", "logistica", "estoque"),
+    ("desenvolvedor frontend", "desenvolvedor backend", "desenvolvedor fullstack", "programador", "suporte tecnico", "analista de sistemas", "ti"),
+    ("garcom", "atendente de lanchonete", "auxiliar de cozinha", "copeiro", "chapeiro"),
+)
+
+# Backward-compatible union of synonym/related families
 SYNONYM_FAMILIES: Final[tuple[tuple[str, ...], ...]] = (
-    ("operador de caixa", "atendente de caixa", "caixa", "atendente"),
-    ("desenvolvedor react", "react", "desenvolvedor frontend", "frontend", "front-end", "front end"),
-    ("auxiliar de estoque", "estoquista", "estoque", "logistica", "almoxarifado", "auxiliar de logistica"),
-    ("auxiliar administrativo", "assistente administrativo", "aux administrativo", "aux. administrativo", "administrativo", "adm"),
-    ("primeiro emprego", "sem experiencia", "jovem aprendiz", "aprendiz"),
+    EQUIVALENT_SYNONYM_GROUPS + RELATED_ROLE_FAMILIES
 )
 
 # Benefit patterns (normalized lowercase unaccented) - D-09, D-12

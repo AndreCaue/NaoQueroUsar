@@ -31,25 +31,52 @@ def _job(**kwargs):
     return SimpleNamespace(**defaults)
 
 
-def test_synonym_families_match_transparently_in_approximate_bucket() -> None:
+def test_synonym_families_separate_equivalent_from_related() -> None:
     crit_caixa = SearchCriteria(q="operador de caixa", cities=["Americana"])
     job_atendente = _job(title="Atendente de Caixa", city="Americana")
     res = evaluate_job_match(job_atendente, crit_caixa)
-    assert res.bucket == "approximate"
-    assert res.q_match_type == "synonym"
-    assert any("sinonímia" in r.lower() for r in res.reasons_ptbr)
+    assert res.bucket == "exact"
+    assert res.q_match_type == "equivalent"
+    assert any("equivalente" in r.lower() for r in res.reasons_ptbr)
 
     crit_react = SearchCriteria(q="desenvolvedor react")
     job_front = _job(title="Desenvolvedor Frontend Jr")
     res_fe = evaluate_job_match(job_front, crit_react)
-    assert res_fe.bucket == "approximate"
-    assert res_fe.q_match_type == "synonym"
+    assert res_fe.bucket == "exact"
+    assert res_fe.q_match_type == "equivalent"
 
     crit_est = SearchCriteria(q="estoque")
     job_log = _job(title="Auxiliar de Logística")
     res_log = evaluate_job_match(job_log, crit_est)
     assert res_log.bucket == "approximate"
-    assert res_log.q_match_type == "synonym"
+    assert res_log.q_match_type == "related"
+    assert any("Cargo relacionado:" in r for r in res_log.reasons_ptbr)
+
+
+def test_fuzzy_matching_handles_typos_and_ignores_short_queries() -> None:
+    res_adm = evaluate_job_match(
+        _job(title="Auxiliar Administrativo"),
+        SearchCriteria(q="admistrativo"),
+    )
+    assert res_adm.bucket == "approximate"
+    assert res_adm.q_match_type == "fuzzy"
+    assert any("similaridade" in r.lower() for r in res_adm.reasons_ptbr)
+
+    res_dev = evaluate_job_match(
+        _job(title="Desenvolvedor"),
+        SearchCriteria(q="desenvolvedro"),
+    )
+    assert res_dev.bucket == "approximate"
+    assert res_dev.q_match_type == "fuzzy"
+    assert any("similaridade" in r.lower() for r in res_dev.reasons_ptbr)
+
+    # Short query (< 4 chars) must not trigger false-positive fuzzy match
+    res_short = evaluate_job_match(
+        _job(title="Auxiliar de Cozinha"),
+        SearchCriteria(q="xyz"),
+    )
+    assert res_short.bucket == "excluded"
+    assert res_short.q_match_type == "none"
 
 
 def test_experience_negation_before_positive_guard() -> None:
