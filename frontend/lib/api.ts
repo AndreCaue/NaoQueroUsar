@@ -1212,6 +1212,64 @@ export interface ChatInterpretation {
   };
 }
 
+export interface SearchCriteriaSalary {
+  min_amount?: number | null;
+  max_amount?: number | null;
+  min_op?: string | null;
+  max_op?: string | null;
+  mode?: string;
+}
+
+export interface SearchCriteriaGroup {
+  required?: string[];
+  preferred?: string[];
+  excluded?: string[];
+}
+
+export interface SearchCriteriaExperience {
+  no_experience?: boolean;
+  mode?: string;
+}
+
+export interface SearchCriteriaPayload {
+  q?: string | null;
+  cities?: string[];
+  salary?: SearchCriteriaSalary | null;
+  contract_types?: SearchCriteriaGroup;
+  work_modes?: SearchCriteriaGroup;
+  benefits?: SearchCriteriaGroup;
+  experience?: SearchCriteriaExperience | null;
+  soft_signals?: Record<string, string>;
+  sort?: "recentes" | "antigas" | null;
+}
+
+export interface RelaxationSuggestion {
+  id: string;
+  label_ptbr: string;
+  result_count: number;
+  exact_count: number;
+  approximate_count: number;
+  relaxed_criteria: SearchCriteriaPayload;
+}
+
+export interface ChatComparisonItem {
+  job_id: string;
+  title: string;
+  company?: string | null;
+  city: string;
+  salary: string;
+  work_mode: string;
+  contract_type: string;
+  benefits: string[];
+  requirements: string;
+  schedule: string;
+}
+
+export interface ChatComparisonBlock {
+  summary?: string | null;
+  items: ChatComparisonItem[];
+}
+
 export interface ChatSearchResults {
   items: JobPublic[];
   page: number;
@@ -1221,12 +1279,22 @@ export interface ChatSearchResults {
   approximate_items?: ChatSearchMatchItem[];
   exact_total?: number;
   approximate_total?: number;
+  alternatives?: ChatSearchMatchItem[];
+  relaxations?: RelaxationSuggestion[];
+  comparison?: ChatComparisonBlock | null;
+  assistant_message?: string | null;
+  active_criteria?: SearchCriteriaPayload | null;
+  turn_operation?: string | null;
 }
 
 export interface ChatSearchRequest {
   message: string;
   page?: number;
   limit?: number;
+  previous_criteria?: SearchCriteriaPayload | null;
+  shown_job_ids?: string[];
+  action?: "search" | "apply_criteria" | "reset";
+  criteria_override?: SearchCriteriaPayload | null;
 }
 
 export interface ChatSearchResponse {
