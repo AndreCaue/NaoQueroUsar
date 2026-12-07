@@ -1,5 +1,19 @@
 # EmpregaNoix
 
+## Current Milestone: v1.8 Analytics, Observabilidade, SEO e Inteligência Comportamental
+
+**Goal:** Implementar infraestrutura gratuita, centralizada e compatível com LGPD/Consent Mode v2 de analytics (GTM + GA4), SEO técnico (Search Console, sitemap, robots, JobPosting), atribuição UTM, performance (Core Web Vitals) e especificação de dashboard no Looker Studio, preservando integralmente as funcionalidades existentes e os chatbots.
+
+**Target features:**
+- Auditoria técnica completa de arquitetura, rotas, privacidade, SEO e baseline de performance
+- Camada centralizada de analytics (`AnalyticsProvider`, `AnalyticsService`, `AnalyticsEventMap`, `AnalyticsConsent`, `trackEvent`, `trackPageView`) integrada ao GTM/GA4
+- Privacidade, Consent Mode v2 (Basic / negado por padrão), atualização da Política de Privacidade e exclusão de tráfego interno/admin
+- Instrumentação comportamental de vagas e pesquisas (`job_view`, `job_search`, `filter_applied`, `job_apply_click` como key event, `whatsapp_click`, `email_click`, `job_share`, `search_no_results`, etc.)
+- Instrumentação do chatbot público (sem conteúdo de mensagens/prompts/PII) e padronização de atribuição UTM
+- SEO técnico, Google Search Console (`sitemap.xml`, `robots.txt`, canônicas, Open Graph, avaliação de páginas individuais de vagas + `Schema.org JobPosting`)
+- Performance (LCP/INP/CLS antes e depois via PageSpeed Insights), testes automatizados e prevenção de regressões
+- Documentação (`docs/analytics-setup.md`), template importável de GTM, especificação Looker Studio e validação final
+
 ## Current State
 
 **Latest shipped milestone:** v1.7 Chatbot Revisão e Melhoria — **shipped 2026-12-06** (audit \gaps_found\ accepted; 13/18 in-scope requirements satisfied, 5 partial, 6 phases 39–44, 23 plans).
@@ -162,4 +176,4 @@ This document evolves at phase transitions and milestone boundaries.
 
 ---
 
-_Last updated: 2026-12-06 after v1.7 milestone completion_
+_Last updated: 2026-12-06 after starting milestone v1.8_

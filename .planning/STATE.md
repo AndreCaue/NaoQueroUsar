@@ -1,17 +1,16 @@
 ---
 gsd_state_version: 1.0
-milestone: v1.7
-milestone_name: Chatbot Revisão e Melhoria
-status: Awaiting next milestone
-stopped_at: Phase 43 context gathered
-last_updated: "2026-12-07T02:42:46.317Z"
-last_activity: 2026-12-07 — Milestone v1.7 completed and archived
+milestone: v1.8
+milestone_name: Analytics, Observabilidade, SEO e Inteligência Comportamental
+status: planning
+last_updated: "2026-12-07T02:54:36.574Z"
+last_activity: 2026-12-07
 progress:
-  total_phases: 7
-  completed_phases: 6
-  total_plans: 25
-  completed_plans: 24
-  percent: 86
+  total_phases: 0
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
 ---
 
 # Project State
@@ -25,10 +24,10 @@ See: .planning/PROJECT.md (updated 2026-12-06)
 
 ## Current Position
 
-Phase: Milestone v1.7 complete
+Phase: Not started (defining requirements)
 Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-12-07 — Milestone v1.7 completed and archived
+Status: Defining requirements
+Last activity: 2026-12-07 — Milestone v1.8 started
 
 ## Performance Metrics
 
