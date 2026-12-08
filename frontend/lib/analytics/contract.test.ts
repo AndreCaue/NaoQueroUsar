@@ -25,8 +25,8 @@ function collectSourceFiles(dir: string): string[] {
   return results;
 }
 
-describe("Phase 46 Analytics Architectural Contracts", () => {
-  it("ANLY-01: window.dataLayer is isolated to lib/analytics/service.ts (and GTM loader snippet in provider.tsx)", () => {
+describe("Phase 46 & 47 Analytics and Privacy Architectural Contracts", () => {
+  it("ANLY-01: window.dataLayer is isolated to lib/analytics/service.ts (and GTM loader/consent snippet in provider.tsx)", () => {
     const roots = ["app", "components", "lib"].map((d) =>
       path.resolve(process.cwd(), d)
     );
@@ -58,7 +58,7 @@ describe("Phase 46 Analytics Architectural Contracts", () => {
     expect(layout).toContain("<AnalyticsProvider>{children}</AnalyticsProvider>");
   });
 
-  it("ANLY-02 / ANLY-03: AnalyticsProvider uses afterInteractive GTM, Suspense around useSearchParams, and suppresses /admin", () => {
+  it("ANLY-02 / ANLY-03 / PRIV-01: AnalyticsProvider implements Consent Mode v2 Basic defaults and gatechecks", () => {
     const provider = readFrontendFile("lib", "analytics", "provider.tsx");
 
     expect(provider.startsWith('"use client"') || provider.startsWith("'use client'")).toBe(true);
@@ -69,7 +69,21 @@ describe("Phase 46 Analytics Architectural Contracts", () => {
     expect(provider).toContain("trackPageView");
     expect(provider).toContain("getGtmId");
     expect(provider).toContain("isAnalyticsEnabled");
-    expect(provider).toContain('startsWith("/admin")');
+    expect(provider).toContain("isInternalTraffic");
+    expect(provider).toContain("getStoredConsent");
+    expect(provider).toContain("'ad_storage': 'denied'");
+    expect(provider).toContain("'ad_user_data': 'denied'");
+    expect(provider).toContain("'ad_personalization': 'denied'");
+    expect(provider).toContain("'analytics_storage': 'denied'");
+    expect(provider).toContain('storedConsent === "granted"');
+  });
+
+  it("PRIV-01 / PRIV-04: lib/analytics/index.ts exports public consent and internal traffic modules", () => {
+    const indexFile = readFrontendFile("lib", "analytics", "index.ts");
+
+    expect(indexFile).toContain('export * from "./consent"');
+    expect(indexFile).toContain('export * from "./internalTraffic"');
+    expect(indexFile).toContain('export * from "./service"');
   });
 
   it("ANLY-02: .env.example documents NEXT_PUBLIC_GTM_ID and NEXT_PUBLIC_ANALYTICS_ENABLED", () => {
