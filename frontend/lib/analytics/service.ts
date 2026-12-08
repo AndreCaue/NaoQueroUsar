@@ -1,14 +1,18 @@
 import { isAnalyticsEnabled } from "@/lib/publicEnv";
+import { getStoredConsent } from "./consent";
+import { isInternalTraffic } from "./internalTraffic";
 import { sanitizeEventParams } from "./sanitizer";
 import type {
   AnalyticsConsent,
+  AnalyticsConsentStatus,
   AnalyticsEventMap,
   AnalyticsEventName,
 } from "./types";
 
 declare global {
   interface Window {
-    dataLayer?: Array<Record<string, unknown>>;
+    dataLayer?: Array<Record<string, unknown> | unknown[]>;
+    gtag?: (...args: unknown[]) => void;
   }
 }
 
@@ -22,10 +26,6 @@ class AnalyticsServiceClass {
     }
 
     try {
-      if (!isAnalyticsEnabled()) {
-        return;
-      }
-
       const sanitizedParams = sanitizeEventParams(
         params as Record<string, unknown> | undefined
       );
@@ -37,6 +37,14 @@ class AnalyticsServiceClass {
 
       if (process.env.NODE_ENV === "development") {
         console.debug("[Analytics]", payload);
+      }
+
+      if (
+        !isAnalyticsEnabled() ||
+        isInternalTraffic() ||
+        getStoredConsent() !== "granted"
+      ) {
+        return;
       }
 
       window.dataLayer = window.dataLayer || [];
@@ -60,20 +68,45 @@ class AnalyticsServiceClass {
     });
   }
 
-  updateConsent(consent: Partial<AnalyticsConsent>): void {
+  updateConsent(
+    consentOrChoice: AnalyticsConsentStatus | Partial<AnalyticsConsent>
+  ): void {
     if (typeof window === "undefined") {
       return;
     }
 
     try {
-      if (!isAnalyticsEnabled()) {
+      if (!isAnalyticsEnabled() || isInternalTraffic()) {
         return;
       }
 
+      const status: AnalyticsConsentStatus =
+        typeof consentOrChoice === "string"
+          ? consentOrChoice
+          : consentOrChoice.analytics_storage || "denied";
+
+      const consentPayload: AnalyticsConsent = {
+        analytics_storage: status,
+        ad_storage: "denied",
+        ad_user_data: "denied",
+        ad_personalization: "denied",
+      };
+
       window.dataLayer = window.dataLayer || [];
+
+      if (typeof window.gtag === "function") {
+        window.gtag("consent", "update", consentPayload);
+      } else {
+        window.dataLayer.push([
+          "consent",
+          "update",
+          consentPayload,
+        ] as unknown as Record<string, unknown>);
+      }
+
       window.dataLayer.push({
         event: "consent_update",
-        ...consent,
+        ...consentPayload,
       });
     } catch {
       // Silent no-op
@@ -92,4 +125,10 @@ export function trackEvent<K extends AnalyticsEventName>(
 
 export function trackPageView(pagePath: string, pageTitle?: string): void {
   AnalyticsService.trackPageView(pagePath, pageTitle);
+}
+
+export function updateConsent(
+  consentOrChoice: AnalyticsConsentStatus | Partial<AnalyticsConsent>
+): void {
+  AnalyticsService.updateConsent(consentOrChoice);
 }

@@ -1,5 +1,12 @@
 export type AnalyticsConsentStatus = "granted" | "denied";
 
+export const CONSENT_STORAGE_KEY = "nqu_cookie_consent";
+
+export interface StoredConsent {
+  analytics: AnalyticsConsentStatus;
+  updatedAt: string;
+}
+
 export interface AnalyticsConsent {
   analytics_storage: AnalyticsConsentStatus;
   ad_storage: AnalyticsConsentStatus;
