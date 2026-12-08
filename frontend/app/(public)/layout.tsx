@@ -3,6 +3,11 @@ import Link from "next/link";
 import Logo from "../../assets/logo2.png";
 
 import { getDonationUrl } from "@/lib/publicEnv";
+import { CookieConsentBanner } from "@/components/privacy/CookieConsentBanner";
+import {
+  CookiePreferencesButton,
+  CookiePreferencesModal,
+} from "@/components/privacy/CookiePreferencesModal";
 
 import "./public.css";
 import Image from "next/image";
@@ -95,7 +100,7 @@ export default function PublicLayout({
             A Oportunidade é &nbsp;
             <p className="font-bold text-purple-700 -ml-1">Nossa!</p>
           </span>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-4">
             <Link
               href="/privacidade"
               className="min-h-11 inline-flex items-center hover:text-accent-soft"
@@ -108,9 +113,13 @@ export default function PublicLayout({
             >
               Termos de Uso
             </Link>
+            <CookiePreferencesButton />
           </div>
         </div>
       </footer>
+
+      <CookieConsentBanner />
+      <CookiePreferencesModal />
     </div>
   );
 }
