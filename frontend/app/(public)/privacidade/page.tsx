@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { CookiePreferencesButton } from "@/components/privacy/CookiePreferencesModal";
 
 export const metadata: Metadata = {
   title: "Política de Privacidade — EmpregaNoix",
@@ -14,7 +15,7 @@ export default function PrivacidadePage() {
         Política de Privacidade
       </h1>
       <p className="mt-2 text-sm text-fg-muted">
-        Última atualização: 3 de dezembro de 2026
+        Última atualização: 8 de dezembro de 2026
       </p>
 
       <div className="mt-8 text-base leading-relaxed text-fg">
@@ -145,14 +146,45 @@ export default function PrivacidadePage() {
         </p>
 
         <h2 className="mt-8 text-xl font-semibold text-fg">
-          8. Cookies e Google Analytics
+          8. Cookies e Google Analytics (Consent Mode v2)
         </h2>
         <p className="mt-2">
-          Caso o Google Analytics seja implementado, utilizaremos cookies e
-          tecnologias semelhantes para entender como os visitantes utilizam o
-          site. Você poderá gerenciar suas preferências de cookies por meio
-          das configurações do seu navegador.
+          O EmpregaNoix utiliza o <strong>Google Tag Manager (GTM)</strong> e o{" "}
+          <strong>Google Analytics 4 (GA4)</strong> configurados estritamente sob
+          o modelo <strong>Google Consent Mode v2 (Basic)</strong>. Antes da sua
+          decisão explícita, nenhum script de rastreamento é carregado e todos os
+          sinais de armazenamento (<code>analytics_storage</code>,{" "}
+          <code>ad_storage</code>, <code>ad_user_data</code> e{" "}
+          <code>ad_personalization</code>) permanecem bloqueados como{" "}
+          <code>denied</code>.
         </p>
+        <p className="mt-2">
+          Mesmo após o aceite, os sinais publicitários permanecem permanentemente
+          desativados. A medição é puramente agregada para entendermos o uso da
+          plataforma — não coletamos dados pessoais identificáveis (PII), não
+          exibimos anúncios e não realizamos rastreamento comportamental entre
+          sites.
+        </p>
+        <p className="mt-2">
+          Caso você rejeite ou revogue o consentimento, todas as funcionalidades do
+          EmpregaNoix (busca de vagas, filtros, listagem, visualização do contato
+          com validação anti-bot e assistente/chatbot) continuam funcionando 100%
+          normalmente, sem qualquer limitação ou degradação.
+        </p>
+
+        <div className="mt-4 rounded-md border border-line bg-surface p-4">
+          <h3 className="text-base font-semibold text-fg">
+            Configurações de Consentimento e Cookies
+          </h3>
+          <p className="mt-1 text-sm text-fg-muted">
+            Você pode revisar ou revogar sua escolha de cookies de analytics a
+            qualquer momento:
+          </p>
+          <CookiePreferencesButton
+            label="Gerenciar preferências de cookies"
+            className="mt-4 inline-flex min-h-11 items-center justify-center rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-semibold text-fg hover:border-accent-soft hover:bg-line transition-colors cursor-pointer"
+          />
+        </div>
 
         <h2 className="mt-8 text-xl font-semibold text-fg">
           9. Retenção dos dados
