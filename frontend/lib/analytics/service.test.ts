@@ -228,4 +228,34 @@ describe("AnalyticsService", () => {
     updateConsent("granted");
     expect(window.dataLayer?.length).toBe(0);
   });
+
+  it("enriches event payloads with stored UTM params when available in sessionStorage", () => {
+    vi.stubGlobal("window", {
+      dataLayer: [],
+      sessionStorage: {
+        getItem: (key: string) =>
+          key === "nqu_utm_params"
+            ? JSON.stringify({ utm_source: "instagram", utm_medium: "social-bio" })
+            : null,
+      },
+      localStorage: {
+        getItem: (key: string) => storage[key] ?? null,
+      },
+      location: {
+        hostname: "empreganoix.com.br",
+        pathname: "/vagas",
+        href: "https://empreganoix.com.br/vagas",
+      },
+    });
+
+    trackEvent("job_search", { search_term: "desenvolvedor" });
+
+    expect(window.dataLayer?.length).toBe(1);
+    expect(window.dataLayer?.[0]).toEqual({
+      event: "job_search",
+      utm_source: "instagram",
+      utm_medium: "social-bio",
+      search_term: "desenvolvedor",
+    });
+  });
 });

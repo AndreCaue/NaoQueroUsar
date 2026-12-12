@@ -9,6 +9,7 @@ import { getStoredConsent } from "./consent";
 import { isInternalTraffic } from "./internalTraffic";
 import { trackPageView } from "./service";
 import type { AnalyticsConsentStatus } from "./types";
+import { captureUtmParamsFromWindow } from "./utm";
 
 function AnalyticsRouteTracker({
   consent,
@@ -54,6 +55,12 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
 
   const [storedConsent, setStoredConsentState] =
     useState<AnalyticsConsentStatus | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && !isAdminRoute) {
+      captureUtmParamsFromWindow();
+    }
+  }, [pathname, isAdminRoute]);
 
   useEffect(() => {
     setStoredConsentState(getStoredConsent());

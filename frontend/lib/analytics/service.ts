@@ -8,6 +8,7 @@ import type {
   AnalyticsEventMap,
   AnalyticsEventName,
 } from "./types";
+import { getStoredUtmParams } from "./utm";
 
 declare global {
   interface Window {
@@ -30,8 +31,11 @@ class AnalyticsServiceClass {
         params as Record<string, unknown> | undefined
       );
 
+      const utmParams = getStoredUtmParams();
+
       const payload: Record<string, unknown> = {
         event: eventName,
+        ...utmParams,
         ...sanitizedParams,
       };
 
