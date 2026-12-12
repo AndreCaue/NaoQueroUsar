@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { CITY_OPTIONS, resolveCitySlugFromText } from "@/lib/cities";
+import { trackEvent } from "@/lib/analytics/service";
 import { buildBoardHref, type Filters } from "@/lib/filters";
 import { formatJobCount } from "@/lib/format";
 
@@ -37,6 +38,30 @@ export function BoardToolbar({
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const commit = (patch: Partial<Filters>) => {
+    if (patch.q !== undefined) {
+      const qTrimmed = patch.q.trim();
+      if (qTrimmed.length > 0) {
+        trackEvent("job_search", {
+          search_term: qTrimmed,
+          city_filter:
+            (patch.city !== undefined ? patch.city : filters.city) ?? undefined,
+          results_count: total,
+        });
+      }
+    }
+    if (patch.city !== undefined) {
+      trackEvent("filter_applied", {
+        filter_type: "city",
+        filter_value: patch.city ?? "todas",
+      });
+    }
+    if (patch.sort !== undefined) {
+      trackEvent("filter_applied", {
+        filter_type: "sort",
+        filter_value: patch.sort,
+      });
+    }
+
     const next = { ...filters, page: 1, vaga: null, ...patch };
     startTransition(() => {
       router.replace(buildBoardHref(next), { scroll: false });
@@ -50,6 +75,25 @@ export function BoardToolbar({
       setValue(filters.q);
     }
   }, [filters.q]);
+
+  const lastNoResultsKeyRef = useRef<string | null>(null);
+
+  // Search no results tracking (JOBS-01/JOBS-02)
+  useEffect(() => {
+    const hasActiveFilter = Boolean(filters.q.trim() || filters.city);
+    if (total === 0 && hasActiveFilter) {
+      const currentKey = `${filters.q.trim()}|${filters.city ?? ""}`;
+      if (lastNoResultsKeyRef.current !== currentKey) {
+        lastNoResultsKeyRef.current = currentKey;
+        trackEvent("search_no_results", {
+          search_term: filters.q.trim(),
+          city_filter: filters.city ?? undefined,
+        });
+      }
+    } else {
+      lastNoResultsKeyRef.current = null;
+    }
+  }, [total, filters.q, filters.city]);
 
   // Debounced commit while typing.
   useEffect(() => {
