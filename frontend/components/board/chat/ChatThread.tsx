@@ -31,7 +31,11 @@ interface ChatThreadProps {
   onRetry: (message: string) => void;
   onLoadMore: () => void;
   onApplyToBoard: () => void;
-  onOpenDetail: (job: JobPublic, trigger?: HTMLElement | null) => void;
+  onOpenDetail: (
+    job: JobPublic,
+    trigger?: HTMLElement | null,
+    matchBucket?: "exact" | "approximate" | "alternative"
+  ) => void;
   onOpenDetailById?: (jobId: string, trigger?: HTMLElement | null) => void;
   onApplyRelaxation?: (suggestion: RelaxationSuggestion) => void;
   onManualSearch: () => void;

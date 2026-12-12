@@ -6,7 +6,11 @@ import { cityLabel } from "@/lib/cities";
 interface ChatResultItemProps {
   job: JobPublic;
   match?: ChatMatchMetadata;
-  onOpen: (job: JobPublic, trigger?: HTMLElement | null) => void;
+  onOpen: (
+    job: JobPublic,
+    trigger?: HTMLElement | null,
+    matchBucket?: "exact" | "approximate" | "alternative"
+  ) => void;
 }
 
 const HIGHLIGHT_RULES: ReadonlyArray<{ label: string; pattern: RegExp }> = [
@@ -48,7 +52,7 @@ export function ChatResultItem({ job, match, onOpen }: ChatResultItemProps) {
   return (
     <button
       type="button"
-      onClick={(e) => onOpen(job, e.currentTarget)}
+      onClick={(e) => onOpen(job, e.currentTarget, match?.bucket)}
       className="w-full rounded-lg border border-line bg-surface p-3 text-left transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft"
     >
       <div className="flex min-h-11 flex-col gap-1">

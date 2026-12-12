@@ -20,6 +20,8 @@ import {
   removeFilterFromCriteria,
   saveChatSession,
 } from "@/lib/chatSession";
+import { trackEvent } from "@/lib/analytics";
+import { cityLabel } from "@/lib/cities";
 import { buildBoardHref } from "@/lib/filters";
 import { JobDetailDialog } from "@/components/board/JobDetailDialog";
 import { ChatComposer } from "./ChatComposer";
@@ -54,6 +56,24 @@ function focusManualSearch() {
 
 function isChatDisabledResponse(response: ChatSearchResponse): boolean {
   return response.interpretation.meta?.degradation_reason === "chat_disabled";
+}
+
+function classifyChatError(err: unknown): {
+  error_code: string;
+  stage: "request" | "parsing" | "network";
+} {
+  if (err instanceof ApiError) {
+    if (err.status === 0) {
+      if (typeof err.message === "string" && err.message.toLowerCase().includes("demorou")) {
+        return { error_code: "timeout", stage: "network" };
+      }
+      return { error_code: "network_error", stage: "network" };
+    }
+    if (err.status > 0) {
+      return { error_code: String(err.status), stage: "request" };
+    }
+  }
+  return { error_code: "unknown", stage: "parsing" };
 }
 
 function sanitizeDisabledResponse(response: ChatSearchResponse): ChatSearchResponse {
@@ -130,6 +150,14 @@ export function ChatWidget() {
   const idRef = useRef(0);
   const detailTriggerRef = useRef<HTMLElement | null>(null);
   const hydratedRef = useRef(false);
+  const prevIsOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (!prevIsOpenRef.current && isOpen) {
+      trackEvent("chatbot_open", { trigger_location: "floating_launcher" });
+    }
+    prevIsOpenRef.current = isOpen;
+  }, [isOpen]);
 
   useEffect(() => {
     const saved = loadChatSession();
@@ -202,7 +230,10 @@ export function ChatWidget() {
     focusManualSearch();
   };
 
-  const runSend = async (message: string) => {
+  const runSend = async (
+    message: string,
+    actionType: "new_message" | "retry" = "new_message",
+  ) => {
     const trimmed = message.trim();
     if (!trimmed || isSending) return;
     if (!chatEnabled) {
@@ -213,6 +244,17 @@ export function ChatWidget() {
     const turnId = `turn-${++idRef.current}`;
     const seq = ++requestSeq.current;
     activeRequestRef.current = seq;
+
+    const turnNumber = turns.length + 1;
+    const hasActiveFilters = activeChips.length > 0;
+    trackEvent("chatbot_message_sent", {
+      message_length: trimmed.length,
+      turn_number: turnNumber,
+      has_active_filters: hasActiveFilters,
+      action_type: actionType,
+    });
+
+    const startMs = performance.now();
 
     setSendError(null);
     setIsSending(true);
@@ -240,7 +282,14 @@ export function ChatWidget() {
       });
       if (activeRequestRef.current !== seq) return;
 
+      const responseTimeMs = Math.round(performance.now() - startMs);
+
       if (isChatDisabledResponse(response)) {
+        trackEvent("chatbot_error", {
+          error_code: "disabled",
+          stage: "request",
+          response_time_ms: responseTimeMs,
+        });
         const disabledResponse = sanitizeDisabledResponse(response);
         setChatEnabled(false);
         setIsOpen(false);
@@ -266,6 +315,28 @@ export function ChatWidget() {
         setDraft("");
         focusManualSearch();
         return;
+      }
+
+      const resultsCount =
+        response.results.total ?? (response.results.items ?? []).length;
+      const exactCount =
+        response.results.exact_total ?? (response.results.exact_items ?? []).length;
+      const approximateCount =
+        response.results.approximate_total ??
+        (response.results.approximate_items ?? []).length;
+
+      trackEvent("chatbot_results_returned", {
+        results_count: resultsCount,
+        exact_count: exactCount,
+        approximate_count: approximateCount,
+        response_time_ms: responseTimeMs,
+      });
+
+      if ((response.results.total ?? 0) === 0) {
+        trackEvent("chatbot_no_results", {
+          has_relaxations: (response.results.relaxations?.length ?? 0) > 0,
+          has_alternatives: (response.results.alternatives?.length ?? 0) > 0,
+        });
       }
 
       setLastResponse(response);
@@ -296,6 +367,11 @@ export function ChatWidget() {
       setDraft("");
     } catch (err) {
       if (activeRequestRef.current !== seq) return;
+      const responseTimeMs = Math.round(performance.now() - startMs);
+      trackEvent("chatbot_error", {
+        ...classifyChatError(err),
+        response_time_ms: responseTimeMs,
+      });
       const messageErr =
         err instanceof ApiError && err.message
           ? err.message
@@ -316,7 +392,7 @@ export function ChatWidget() {
 
   const handleRetry = (message: string) => {
     if (isSending) return;
-    void runSend(message);
+    void runSend(message, "retry");
   };
 
   const handleLoadMore = async () => {
@@ -329,6 +405,15 @@ export function ChatWidget() {
     const nextPage = page + 1;
     const seq = ++requestSeq.current;
     activeRequestRef.current = seq;
+
+    trackEvent("chatbot_message_sent", {
+      message_length: queryAtStart.length,
+      turn_number: turns.length,
+      has_active_filters: activeChips.length > 0,
+      action_type: "load_more",
+    });
+
+    const startMs = performance.now();
     setIsLoadingMore(true);
 
     try {
@@ -341,7 +426,15 @@ export function ChatWidget() {
       });
       if (activeRequestRef.current !== seq) return;
       if (activeQuery !== queryAtStart || activeTurnId !== turnAtStart) return;
+
+      const responseTimeMs = Math.round(performance.now() - startMs);
+
       if (isChatDisabledResponse(response)) {
+        trackEvent("chatbot_error", {
+          error_code: "disabled",
+          stage: "request",
+          response_time_ms: responseTimeMs,
+        });
         const disabledResponse = sanitizeDisabledResponse(response);
         setChatEnabled(false);
         setIsOpen(false);
@@ -360,6 +453,22 @@ export function ChatWidget() {
         focusManualSearch();
         return;
       }
+
+      const resultsCount =
+        response.results.total ?? (response.results.items ?? []).length;
+      const exactCount =
+        response.results.exact_total ?? (response.results.exact_items ?? []).length;
+      const approximateCount =
+        response.results.approximate_total ??
+        (response.results.approximate_items ?? []).length;
+
+      trackEvent("chatbot_results_returned", {
+        results_count: resultsCount,
+        exact_count: exactCount,
+        approximate_count: approximateCount,
+        response_time_ms: responseTimeMs,
+      });
+
       setLastResponse((prev) => prev ?? response);
       setItems((prev) => [...prev, ...(response.results.items ?? [])]);
       setExactItems((prev) =>
@@ -380,6 +489,11 @@ export function ChatWidget() {
     } catch (err) {
       if (activeRequestRef.current !== seq) return;
       if (activeQuery !== queryAtStart || activeTurnId !== turnAtStart) return;
+      const responseTimeMs = Math.round(performance.now() - startMs);
+      trackEvent("chatbot_error", {
+        ...classifyChatError(err),
+        response_time_ms: responseTimeMs,
+      });
       const msg =
         err instanceof ApiError && err.message
           ? err.message
@@ -395,6 +509,9 @@ export function ChatWidget() {
   const handleApplyToBoard = () => {
     if (!lastResponse) return;
     if (!canApplyChatToBoard(lastResponse.interpretation)) return;
+    trackEvent("chatbot_apply_to_board", {
+      applied_filters_count: activeChips.length,
+    });
     const filters = appliedParamsToBoardFilters(
       lastResponse.interpretation.applied_params,
     );
@@ -411,6 +528,17 @@ export function ChatWidget() {
     const turnId = `turn-${++idRef.current}`;
     const seq = ++requestSeq.current;
     activeRequestRef.current = seq;
+
+    const turnNumber = turns.length + 1;
+    const hasActiveFilters = activeChips.length > 0;
+    trackEvent("chatbot_message_sent", {
+      message_length: label.length,
+      turn_number: turnNumber,
+      has_active_filters: hasActiveFilters,
+      action_type: "apply_criteria",
+    });
+
+    const startMs = performance.now();
 
     setSendError(null);
     setIsSending(true);
@@ -429,6 +557,38 @@ export function ChatWidget() {
         shown_job_ids: shownJobIds.slice(0, 50),
       });
       if (activeRequestRef.current !== seq) return;
+
+      const responseTimeMs = Math.round(performance.now() - startMs);
+
+      if (isChatDisabledResponse(response)) {
+        trackEvent("chatbot_error", {
+          error_code: "disabled",
+          stage: "request",
+          response_time_ms: responseTimeMs,
+        });
+      } else {
+        const resultsCount =
+          response.results.total ?? (response.results.items ?? []).length;
+        const exactCount =
+          response.results.exact_total ?? (response.results.exact_items ?? []).length;
+        const approximateCount =
+          response.results.approximate_total ??
+          (response.results.approximate_items ?? []).length;
+
+        trackEvent("chatbot_results_returned", {
+          results_count: resultsCount,
+          exact_count: exactCount,
+          approximate_count: approximateCount,
+          response_time_ms: responseTimeMs,
+        });
+
+        if ((response.results.total ?? 0) === 0) {
+          trackEvent("chatbot_no_results", {
+            has_relaxations: (response.results.relaxations?.length ?? 0) > 0,
+            has_alternatives: (response.results.alternatives?.length ?? 0) > 0,
+          });
+        }
+      }
 
       setLastResponse(response);
       setItems(response.results.items ?? []);
@@ -452,6 +612,11 @@ export function ChatWidget() {
       );
     } catch (err) {
       if (activeRequestRef.current !== seq) return;
+      const responseTimeMs = Math.round(performance.now() - startMs);
+      trackEvent("chatbot_error", {
+        ...classifyChatError(err),
+        response_time_ms: responseTimeMs,
+      });
       const msg =
         err instanceof ApiError && err.message
           ? err.message
@@ -502,29 +667,67 @@ export function ChatWidget() {
     clearChatSession();
   };
 
-  const handleOpenDetail = (job: JobPublic, trigger?: HTMLElement | null) => {
+  const handleOpenDetail = (
+    job: JobPublic,
+    trigger?: HTMLElement | null,
+    matchBucket?: "exact" | "approximate" | "alternative",
+  ) => {
     detailTriggerRef.current = trigger ?? null;
     setSelectedJob(job);
     syncVagaParam(job.id);
+    trackEvent("chatbot_job_click", {
+      job_id: job.id,
+      job_title: job.title,
+      city: cityLabel(job.city),
+      match_bucket: matchBucket ?? "exact",
+    });
   };
 
-  const handleOpenDetailById = (jobId: string, trigger?: HTMLElement | null) => {
-    const fromCurrent =
-      items.find((j) => j.id === jobId) ??
-      exactItems.find((e) => e.job.id === jobId)?.job ??
-      approximateItems.find((e) => e.job.id === jobId)?.job ??
-      lastResponse?.results.alternatives?.find((a) => a.job.id === jobId)?.job;
+  const handleOpenDetailById = (
+    jobId: string,
+    trigger?: HTMLElement | null,
+    matchBucket?: "exact" | "approximate" | "alternative",
+  ) => {
+    const fromExact = exactItems.find((e) => e.job.id === jobId)?.job;
+    if (fromExact) {
+      handleOpenDetail(fromExact, trigger, matchBucket ?? "exact");
+      return;
+    }
+    const fromApprox = approximateItems.find((e) => e.job.id === jobId)?.job;
+    if (fromApprox) {
+      handleOpenDetail(fromApprox, trigger, matchBucket ?? "approximate");
+      return;
+    }
+    const fromAlt = lastResponse?.results.alternatives?.find((a) => a.job.id === jobId)?.job;
+    if (fromAlt) {
+      handleOpenDetail(fromAlt, trigger, matchBucket ?? "alternative");
+      return;
+    }
+    const fromCurrent = items.find((j) => j.id === jobId);
     if (fromCurrent) {
-      handleOpenDetail(fromCurrent, trigger);
+      handleOpenDetail(fromCurrent, trigger, matchBucket ?? "exact");
       return;
     }
     for (let i = turns.length - 1; i >= 0; i -= 1) {
       const res = turns[i].response?.results;
-      const found =
-        res?.items?.find((j) => j.id === jobId) ??
-        res?.alternatives?.find((a) => a.job.id === jobId)?.job;
+      const foundAlt = res?.alternatives?.find((a) => a.job.id === jobId)?.job;
+      if (foundAlt) {
+        handleOpenDetail(foundAlt, trigger, matchBucket ?? "alternative");
+        return;
+      }
+      const foundExact = res?.exact_items?.find((e) => e.job.id === jobId)?.job;
+      if (foundExact) {
+        handleOpenDetail(foundExact, trigger, matchBucket ?? "exact");
+        return;
+      }
+      const foundApprox = res?.approximate_items?.find((a) => a.job.id === jobId)?.job;
+      if (foundApprox) {
+        handleOpenDetail(foundApprox, trigger, matchBucket ?? "approximate");
+        return;
+      }
+      const found = res?.items?.find((j) => j.id === jobId);
       if (found) {
-        handleOpenDetail(found, trigger);
+        handleOpenDetail(found, trigger, matchBucket ?? "exact");
         return;
       }
     }
@@ -546,7 +749,12 @@ export function ChatWidget() {
 
   if (!chatEnabled) {
     return selectedJob ? (
-      <JobDetailDialog job={selectedJob} open onClose={handleCloseDetail} />
+      <JobDetailDialog
+        job={selectedJob}
+        open
+        onClose={handleCloseDetail}
+        sourceType="chatbot"
+      />
     ) : null;
   }
 
@@ -593,7 +801,9 @@ export function ChatWidget() {
           onRetry={handleRetry}
           onLoadMore={() => void handleLoadMore()}
           onApplyToBoard={handleApplyToBoard}
-          onOpenDetail={(job, trigger) => handleOpenDetail(job, trigger ?? null)}
+          onOpenDetail={(job, trigger, bucket) =>
+            handleOpenDetail(job, trigger ?? null, bucket)
+          }
           onOpenDetailById={handleOpenDetailById}
           onApplyRelaxation={handleApplyRelaxation}
           onManualSearch={handleManualSearch}
@@ -605,7 +815,12 @@ export function ChatWidget() {
         ) : null}
       </ChatPanel>
       {selectedJob ? (
-        <JobDetailDialog job={selectedJob} open onClose={handleCloseDetail} />
+        <JobDetailDialog
+          job={selectedJob}
+          open
+          onClose={handleCloseDetail}
+          sourceType="chatbot"
+        />
       ) : null}
     </>
   );

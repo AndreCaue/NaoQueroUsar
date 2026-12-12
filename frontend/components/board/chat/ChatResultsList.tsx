@@ -23,7 +23,11 @@ interface ChatResultsListProps {
   canApply: boolean;
   onLoadMore: () => void;
   onApplyToBoard: () => void;
-  onOpenDetail: (job: JobPublic, trigger?: HTMLElement | null) => void;
+  onOpenDetail: (
+    job: JobPublic,
+    trigger?: HTMLElement | null,
+    matchBucket?: "exact" | "approximate" | "alternative"
+  ) => void;
   onOpenDetailById?: (jobId: string, trigger?: HTMLElement | null) => void;
   onApplyRelaxation?: (suggestion: RelaxationSuggestion) => void;
   onManualSearch: () => void;
@@ -299,7 +303,9 @@ export function ChatResultsList({
                 key={`alt-${entry.job.id}`}
                 job={entry.job}
                 match={entry.match}
-                onOpen={onOpenDetail}
+                onOpen={(job, trigger, bucket) =>
+                  onOpenDetail(job, trigger, bucket ?? "alternative")
+                }
               />
             ))}
           </div>
