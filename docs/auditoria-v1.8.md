@@ -63,9 +63,9 @@
 | `AdSlot` | `frontend/components/board/AdSlot.tsx` | Espaço publicitário condicional (`isAdsEnabled`). | Não confundir com analytics. |
 | `icons` | `frontend/components/board/icons.tsx` | Ícones SVG do board. | Nenhum. |
 
-#### Verificação explícita `D-10`: `job_share` e `job_favorite`
-- Inspeção direta em `frontend/components/board/JobCard.tsx` e `frontend/components/board/JobDetailDialog.tsx` confirma que **não existem** botões, handlers ou estados para compartilhamento (`job_share`) ou favoritamento (`job_favorite`) de vagas.
-- Conforme `D-10`, ambos os eventos ficam registrados como **N/A (não implementadas)** para a Fase 48, não devendo ser criada UI nova apenas para gerar eventos.
+#### Verificação explícita `D-10`: Key Event `job_apply_click` e Funcionalidades Ausentes (`job_share` / `job_favorite`)
+- **Key Event `job_apply_click`:** Registrado formalmente como o **Key Event de intenção de candidatura** no GA4, disparado no `RevealContact` ao clicar em "Mostrar contato" / iniciar a verificação Turnstile. Representa a intenção do visitante em candidatar-se (sem garantia de resposta do recrutador ou envio concluído fora do board).
+- **`job_share` e `job_favorite` (N/A):** Inspeção direta em `frontend/components/board/JobCard.tsx` e `frontend/components/board/JobDetailDialog.tsx` confirma que **não existem** botões, handlers ou estados para compartilhamento (`job_share`) ou favoritamento (`job_favorite`) de vagas no produto. Ambos os eventos ficam registrados formalmente como **N/A (Não Aplicável)**, não devendo ser criada UI artificial apenas para gerar eventos.
 
 ### 2.2 Chatbot Público (`frontend/components/board/chat/`)
 
