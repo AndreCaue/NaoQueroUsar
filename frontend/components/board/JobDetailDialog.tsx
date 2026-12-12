@@ -2,6 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import {
+  trackJobViewOnce,
+  type JobViewSourceType,
+} from "@/lib/analytics/viewDeduplication";
 import type { JobPublic } from "@/lib/api";
 import { cityLabel } from "@/lib/cities";
 import { formatDateBR } from "@/lib/format";
@@ -13,6 +17,7 @@ import { ReportJobDialog } from "./ReportJobDialog";
 interface JobDetailDialogProps {
   job: JobPublic;
   open: boolean;
+  sourceType?: JobViewSourceType;
   onClose: () => void;
 }
 
@@ -43,6 +48,7 @@ function DetailSection({ label, value }: { label: string; value: string }) {
 export function JobDetailDialog({
   job,
   open,
+  sourceType = "modal_card",
   onClose,
 }: JobDetailDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -77,6 +83,12 @@ export function JobDetailDialog({
       root.style.overflow = previous;
     };
   }, [open]);
+
+  useEffect(() => {
+    if (open && job) {
+      trackJobViewOnce(job, sourceType);
+    }
+  }, [open, job, sourceType]);
 
   const company = job.company?.trim() ? job.company : null;
   const city = cityLabel(job.city);

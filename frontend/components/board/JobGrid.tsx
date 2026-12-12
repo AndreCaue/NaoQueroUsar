@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 
+import type { JobViewSourceType } from "@/lib/analytics/viewDeduplication";
 import type { JobPublic } from "@/lib/api";
 
 import { AdSlot } from "./AdSlot";
@@ -45,10 +46,14 @@ export function JobGrid({ jobs, initialJob }: JobGridProps) {
   const [selected, setSelected] = useState<JobPublic | null>(
     initialJob ?? null,
   );
+  const [sourceType, setSourceType] = useState<JobViewSourceType>(
+    initialJob ? "deep_link" : "modal_card",
+  );
   const triggerRef = useRef<HTMLElement | null>(null);
 
   const handleOpen = (job: JobPublic, trigger: HTMLElement | null) => {
     triggerRef.current = trigger;
+    setSourceType("modal_card");
     setSelected(job);
     syncVagaParam(job.id);
   };
@@ -77,7 +82,12 @@ export function JobGrid({ jobs, initialJob }: JobGridProps) {
         ))}
       </ul>
       {selected ? (
-        <JobDetailDialog job={selected} open onClose={handleClose} />
+        <JobDetailDialog
+          job={selected}
+          open
+          sourceType={sourceType}
+          onClose={handleClose}
+        />
       ) : null}
     </>
   );
