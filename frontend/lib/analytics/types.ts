@@ -66,25 +66,38 @@ export interface ChatbotOpenParams {
 
 export interface ChatbotMessageSentParams {
   message_length: number;
-  has_filters?: boolean;
+  turn_number: number;
+  has_active_filters: boolean;
+  action_type: "new_message" | "retry" | "load_more" | "apply_criteria";
 }
 
 export interface ChatbotResultsReturnedParams {
   results_count: number;
+  exact_count: number;
+  approximate_count: number;
+  response_time_ms: number;
 }
 
 export interface ChatbotJobClickParams {
   job_id: string;
   job_title?: string;
+  city?: string;
+  match_bucket?: "exact" | "approximate" | "alternative";
 }
 
 export interface ChatbotNoResultsParams {
-  query_context?: string;
+  has_relaxations: boolean;
+  has_alternatives: boolean;
 }
 
 export interface ChatbotErrorParams {
-  error_code?: string;
-  stage?: string;
+  error_code: string;
+  stage: "request" | "parsing" | "network";
+  response_time_ms: number;
+}
+
+export interface ChatbotApplyToBoardParams {
+  applied_filters_count: number;
 }
 
 export interface AnalyticsEventMap {
@@ -102,6 +115,7 @@ export interface AnalyticsEventMap {
   chatbot_job_click: ChatbotJobClickParams;
   chatbot_no_results: ChatbotNoResultsParams;
   chatbot_error: ChatbotErrorParams;
+  chatbot_apply_to_board: ChatbotApplyToBoardParams;
 }
 
 export type AnalyticsEventName = keyof AnalyticsEventMap;
