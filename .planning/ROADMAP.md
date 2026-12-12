@@ -77,7 +77,7 @@
 - [x] **Phase 46: Infraestrutura Centralizada de Analytics e Integração GTM/GA4** — Camada tipada (`AnalyticsProvider`, `AnalyticsService`, `AnalyticsEventMap`, `AnalyticsConsent`, `trackEvent`, `trackPageView`), variáveis de ambiente e container único GTM (completed 2026-12-07)
 - [x] **Phase 47: Privacidade, Consent Mode v2 e Exclusão de Tráfego Interno** — Basic Consent Mode (`denied` por padrão), banner responsivo sem dark patterns, Política de Privacidade atualizada e bloqueio de rotas/sessões admin, dev e testes (completed 2026-12-08)
 - [x] **Phase 48: Instrumentação Comportamental das Vagas e Pesquisas** — Eventos do board (`job_view` deduplicado, `job_search`, `filter_applied`, `job_apply_click` key event, `whatsapp_click`, `email_click`, `search_no_results`; `job_share`/`job_favorite` N/A) com parâmetros estruturados e zero PII (completed 2026-12-12)
-- [ ] **Phase 49: Instrumentação do Chatbot Público e Campanhas UTM** — Eventos do chatbot público sem conteúdo/prompts/PII, exclusão total do chatbot admin e preservação/documentação de atribuição UTM
+- [x] **Phase 49: Instrumentação do Chatbot Público e Campanhas UTM** — Eventos do chatbot público sem conteúdo/prompts/PII, exclusão total do chatbot admin e preservação/documentação de atribuição UTM (completed 2026-12-12)
 - [ ] **Phase 50: SEO Técnico, Search Console e Dados Estruturados** — `sitemap.xml`, `robots.txt`, canônicas, Open Graph, avaliação/implementação de `/vagas/[id]` com `Schema.org JobPosting` (sem inventar dados) e retorno 404/410 para expiradas
 - [ ] **Phase 51: Performance, Testes e Prevenção de Regressões** — Comparativo Core Web Vitals (LCP/INP/CLS) antes/depois via PageSpeed Insights e suíte Vitest cobrindo consentimento, dedupe, exclusão admin/dev, PII, ad-blocker e chatbots
 - [ ] **Phase 52: Documentação, Looker Studio e Validação Final** — Guia `docs/analytics-setup.md`, template JSON importável do GTM, especificação de dashboard no Looker Studio e checklist final de validação
@@ -187,8 +187,8 @@
 | 45. Auditoria Técnica e Planejamento | v1.8 | 1/1 | Complete    | 2026-12-07 |
 | 46. Infraestrutura Centralizada de Analytics e Integração GTM/GA4 | v1.8 | 2/2 | Complete    | 2026-12-07 |
 | 47. Privacidade, Consent Mode v2 e Exclusão de Tráfego Interno | v1.8 | 2/2 | Complete    | 2026-12-08 |
-| 48. Instrumentação Comportamental das Vagas e Pesquisas | v1.8 | 0/TBD | Not started | — |
-| 49. Instrumentação do Chatbot Público e Campanhas UTM | v1.8 | 0/TBD | Not started | — |
+| 48. Instrumentação Comportamental das Vagas e Pesquisas | v1.8 | 3/3 | Complete    | 2026-12-12 |
+| 49. Instrumentação do Chatbot Público e Campanhas UTM | v1.8 | 3/3 | Complete    | 2026-12-12 |
 | 50. SEO Técnico, Search Console e Dados Estruturados | v1.8 | 0/TBD | Not started | — |
 | 51. Performance, Testes e Prevenção de Regressões | v1.8 | 0/TBD | Not started | — |
 | 52. Documentação, Looker Studio e Validação Final | v1.8 | 0/TBD | Not started | — |
