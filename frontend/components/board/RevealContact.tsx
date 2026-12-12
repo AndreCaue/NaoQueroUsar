@@ -9,6 +9,7 @@ import {
   type ContactRevealResponse,
   type JobPublic,
 } from "@/lib/api";
+import { trackEvent } from "@/lib/analytics/service";
 import { getCachedContact, setCachedContact } from "@/lib/contact-cache";
 import { mailtoHref, waHref } from "@/lib/contacts";
 
@@ -112,6 +113,17 @@ export function RevealContact({ job, onClose }: RevealContactProps) {
     setErrorKind(null);
     setCooldown(0);
     setPhase("verifying");
+
+    const channel = cached?.contact_phone
+      ? "whatsapp"
+      : cached?.contact_email
+        ? "email"
+        : "whatsapp";
+
+    trackEvent("job_apply_click", {
+      job_id: job.id,
+      channel,
+    });
   };
 
   /** Turnstile expired/errored, or the 15 s token budget ran out. */
@@ -235,13 +247,28 @@ export function RevealContact({ job, onClose }: RevealContactProps) {
               target="_blank"
               rel="noopener noreferrer"
               className={PRIMARY_BUTTON}
+              onClick={() =>
+                trackEvent("whatsapp_click", {
+                  job_id: job.id,
+                  channel: "whatsapp",
+                })
+              }
             >
               <Whatsapp size={20} />
               WhatsApp
             </a>
           ) : null}
           {emailHref ? (
-            <a href={emailHref} className={SECONDARY_BUTTON}>
+            <a
+              href={emailHref}
+              className={SECONDARY_BUTTON}
+              onClick={() =>
+                trackEvent("email_click", {
+                  job_id: job.id,
+                  channel: "email",
+                })
+              }
+            >
               Enviar e-mail
             </a>
           ) : null}
