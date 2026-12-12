@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildBoardHref } from "@/lib/filters";
 import {
   captureUtmParamsFromWindow,
   clearStoredUtmParams,
@@ -155,6 +156,37 @@ describe("analytics/utm", () => {
 
       clearStoredUtmParams();
       expect(getStoredUtmParams()).toEqual({});
+    });
+  });
+
+  describe("Integridade de links internos (CHAT-02 / D-10)", () => {
+    it("buildBoardHref gera URLs limpas sem nenhum parâmetro utm_* mesmo com sessionStorage e URL populados", () => {
+      window.location.search =
+        "?utm_source=instagram&utm_medium=social-bio&utm_campaign=link-bio";
+      captureUtmParamsFromWindow();
+      expect(getStoredUtmParams().utm_source).toBe("instagram");
+
+      const hrefBoard = buildBoardHref({
+        q: "vendas",
+        city: "sao-paulo",
+        sort: "recentes",
+        page: 1,
+        vaga: null,
+      });
+
+      expect(hrefBoard).toBe("/?q=vendas&city=sao-paulo");
+      expect(hrefBoard).not.toContain("utm_");
+
+      const hrefWithVaga = buildBoardHref({
+        q: "",
+        city: null,
+        sort: "recentes",
+        page: 2,
+        vaga: "job-123",
+      });
+
+      expect(hrefWithVaga).toBe("/?page=2&vaga=job-123");
+      expect(hrefWithVaga).not.toContain("utm_");
     });
   });
 });
