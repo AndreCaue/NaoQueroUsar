@@ -62,8 +62,14 @@ export default function PublicLayout({
       <header className="sticky top-0 z-40 border-b border-line bg-canvas">
         <div className="mx-auto flex h-16 w-full max-w-[1120px] items-center justify-between gap-4 px-4 md:px-6">
           <div className="flex items-center gap-4">
-            <Link href="/" className="text-xl font-semibold text-fg">
-              <Image alt="LogoMark" src={Logo} className="w-full h-15" />
+            <Link href="/" className="shrink-0 text-xl font-semibold text-fg">
+              <Image
+                alt="LogoMark"
+                src={Logo}
+                priority
+                sizes="180px"
+                className="h-15 w-auto"
+              />
               {/* <span aria-hidden="true" className="text-accent-soft">
                 .
               </span> */}

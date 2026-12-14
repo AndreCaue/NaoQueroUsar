@@ -1,5 +1,4 @@
 import React from "react";
-// @ts-expect-error @types/react-dom is not installed in devDependencies
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
