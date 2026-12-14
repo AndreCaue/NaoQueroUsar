@@ -62,8 +62,8 @@
 
 | Métrica | Baseline Fase 45 (`2026-12-07`) | Pós-v1.8 (`2026-12-14`) | Observação |
 |---------|--------------------------------|-------------------------|------------|
-| Status CrUX | `dados de campo indisponíveis (CrUX)` (`No Data`) | Não verificado nos registros coletados | Não assumir `No Data` sem confirmação na próxima coleta |
-| INP / LCP / CLS / TTFB (Campo) | `dados de campo indisponíveis (CrUX)` | Não verificado nos registros coletados | Proxy Lab operacional: `TBT` (`10 ms` Mobile / `60 ms` Desktop) |
+| Status CrUX | `dados de campo indisponíveis (CrUX)` (`No Data`) | `dados de campo indisponíveis (CrUX)` (`No Data`) | Confirmado no topo do PageSpeed Insights em `2026-12-14` |
+| INP / LCP / CLS / TTFB (Campo) | `dados de campo indisponíveis (CrUX)` | `dados de campo indisponíveis (CrUX)` | Proxy Lab operacional: `TBT` (`0 ms` Mobile / `10 ms` Desktop pós-fix 1) |
 
 ### 2.4 Página Individual de Vaga (`/vagas/<uuid>`)
 
@@ -80,7 +80,10 @@ Inspeção direta do HTML servido em produção (`https://empreganoix.com.br/`) 
    - No HTML de produção, isso gerava `loading="lazy"` e `srcSet="/_next/image?...&w=3840&q=75 1x"` (~**53 KB** para um espaço exibido em `180×60 px`).
    - Em rede Mobile simulada pelo Lighthouse, a imagem `loading="lazy"` de `3840 px` só inicia o download após layout/renderização e sem preload no `<head>`, atrasando o LCP acima da dobra.
 
-2. **Causa raiz do CLS elevado no Mobile (`0,124 > 0,1`):**
+2. **Causa raiz do CLS elevado no Mobile (`0,124 > 0,1` — confirmada via Lighthouse *Layout shift culprits*):**
+   - O relatório Mobile do PageSpeed Insights identificou **100% do CLS (`0,124`)** no elemento `<footer class="border-t border-line">`.
+   - `frontend/app/(public)/loading.tsx` renderiza 6 cards skeleton empilhados em 1 coluna no Mobile (~`1.550 px`), empurrando o `<footer>` para fora da dobra inicial (`y ≈ 1.600 px`). Quando o streaming SSR substitui `loading.tsx` por `page.tsx` (`total: 0`, conteúdo ~`650 px`), `<main class="... flex-1 ...">` encolhe e o `<footer>` (`~114 px` de altura) salta para dentro da viewport Mobile (`114 / 915 ≈ 0,124`).
+   - Nota: a iteração 1 também havia adicionado reserva de `<AdSlot>` em `loading.tsx`:
    - `frontend/app/(public)/page.tsx` renderiza `{adsEnabled ? <AdSlot variant="header" /> : null}` (`h-[90px]`, + `mt-6` = **`114 px`**) acima de `<h1>Vagas abertas</h1>`.
    - Porém `frontend/app/(public)/loading.tsx` (exibido durante o streaming SSR enquanto `fetchBoard(filters)` consulta o backend) **não reservava** o `AdSlot` de cabeçalho (`90 px` + `24 px` de margem = `114 px`), nem o grid com `<AdSlot variant="sidebar" />`.
    - Quando `page.tsx` substituía `loading.tsx`, todo o conteúdo abaixo do cabeçalho deslocava **`114 px` para baixo** na viewport Mobile (`114 / 915 ≈ 0,1245`, correspondente ao `0,124` medido).
@@ -96,6 +99,9 @@ Inspeção direta do HTML servido em produção (`https://empreganoix.com.br/`) 
 2. `frontend/app/(public)/loading.tsx`:
    - Adicionada reserva estrutural de `<AdSlot variant="header" />` (e `<AdSlot variant="sidebar" />` no layout `lg:grid`) condicionada a `isAdsEnabled()`, com o mesmo espaçamento `mt-6` de `page.tsx`, eliminando o salto vertical de `114 px` na transição streaming de `loading.tsx` para `page.tsx`.
 
+3. `frontend/app/(public)/layout.tsx` (iteração 2 — CLS do `<footer>`):
+   - Adicionado `min-h-[calc(100dvh-4rem)]` ao `<main>` (descontando `h-16` = `4rem` do `<header>`), garantindo que o `<footer>` permaneça abaixo da dobra inicial tanto durante o `loading.tsx` quanto após o streaming de `page.tsx` (com `0` ou muitas vagas), eliminando o salto de `0,124` no Mobile.
+
 ### Evidências de Testes Locais (pós-correção)
 
 - `cd frontend && npm run verify`: **passou** (33 arquivos / 195 testes Vitest, `tsc --noEmit` com 0 erros, `eslint .` com 0 erros).
@@ -107,15 +113,28 @@ Inspeção direta do HTML servido em produção (`https://empreganoix.com.br/`) 
 - **Necessidade de deploy:** **Sim** — as otimizações em `layout.tsx` e `loading.tsx` precisam ser publicadas em produção (`https://empreganoix.com.br/`) antes da nova medição no PageSpeed Insights.
 - **Status atual de `PERF-01`:** **Pendente de re-medição pós-deploy** (`LCP ≤ 2,5 s`, `CLS ≤ 0,1`, `TBT ≤ 200 ms`, além da confirmação do bloco CrUX e da pendência de `/vagas/<uuid>` enquanto `total = 0`).
 
-### Coleta Pós-Otimização (`[AGUARDANDO DEPLOY + RE-MEDIÇÃO MANUAL]`)
+### Coleta Pós-Otimização (`2026-12-14` — após deploy 1)
 
 - **Link direto:** https://pagespeed.web.dev/analysis?url=https%3A%2F%2Fempreganoix.com.br%2F
 
-| Métrica | Mobile Pós-Fix | Desktop Pós-Fix | Meta `PERF-01` | Status |
-|---------|----------------|-----------------|----------------|--------|
+| Métrica | Mobile Pós-Fix 1 | Desktop Pós-Fix 1 | Meta `PERF-01` | Status |
+|---------|------------------|-------------------|----------------|--------|
+| Performance Score | **94** / 100 | **100** / 100 | ≥ 90 | OK |
+| LCP | **2,3 s** | **0,5 s** | `≤ 2,5 s` | **OK** (corrigido de `2,7 s`) |
+| FCP | **0,9 s** | **0,2 s** | ≤ 1,8 s | OK |
+| CLS | **0,124** | **0** | `≤ 0,1` | **VIOLADO** (inalterado no Mobile) |
+| TBT *(proxy Lab)* | **0 ms** | **10 ms** | `≤ 200 ms` | OK |
+| Speed Index | **1,7 s** | **0,5 s** | — | — |
+| Status CrUX *(Campo)* | `dados de campo indisponíveis (CrUX)` (`No Data`) | `dados de campo indisponíveis (CrUX)` (`No Data`) | — | Confirmado |
+
+### Coleta Pós-Fix 2 (`[AGUARDANDO DEPLOY 2 + RE-MEDIÇÃO MANUAL]`)
+
+- **Link direto:** https://pagespeed.web.dev/analysis?url=https%3A%2F%2Fempreganoix.com.br%2F
+
+| Métrica | Mobile Pós-Fix 2 | Desktop Pós-Fix 2 | Meta `PERF-01` | Status |
+|---------|------------------|-------------------|----------------|--------|
 | Performance Score | `[AGUARDANDO RE-MEDIÇÃO]` | `[AGUARDANDO RE-MEDIÇÃO]` | ≥ 90 | Pendente |
 | LCP | `[AGUARDANDO RE-MEDIÇÃO]` | `[AGUARDANDO RE-MEDIÇÃO]` | `≤ 2,5 s` | Pendente |
 | FCP | `[AGUARDANDO RE-MEDIÇÃO]` | `[AGUARDANDO RE-MEDIÇÃO]` | ≤ 1,8 s | Pendente |
 | CLS | `[AGUARDANDO RE-MEDIÇÃO]` | `[AGUARDANDO RE-MEDIÇÃO]` | `≤ 0,1` | Pendente |
 | TBT *(proxy Lab)* | `[AGUARDANDO RE-MEDIÇÃO]` | `[AGUARDANDO RE-MEDIÇÃO]` | `≤ 200 ms` | Pendente |
-| Status CrUX *(Campo)* | `[AGUARDANDO RE-MEDIÇÃO]` | `[AGUARDANDO RE-MEDIÇÃO]` | — | Pendente |

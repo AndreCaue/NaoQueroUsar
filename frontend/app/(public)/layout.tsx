@@ -98,7 +98,7 @@ export default function PublicLayout({
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1120px] flex-1 px-4 py-8 md:px-6">
+      <main className="mx-auto min-h-[calc(100dvh-4rem)] w-full max-w-[1120px] flex-1 px-4 py-8 md:px-6">
         {children}
       </main>
 
