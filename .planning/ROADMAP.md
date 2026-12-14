@@ -78,7 +78,7 @@
 - [x] **Phase 47: Privacidade, Consent Mode v2 e Exclusão de Tráfego Interno** — Basic Consent Mode (`denied` por padrão), banner responsivo sem dark patterns, Política de Privacidade atualizada e bloqueio de rotas/sessões admin, dev e testes (completed 2026-12-08)
 - [x] **Phase 48: Instrumentação Comportamental das Vagas e Pesquisas** — Eventos do board (`job_view` deduplicado, `job_search`, `filter_applied`, `job_apply_click` key event, `whatsapp_click`, `email_click`, `search_no_results`; `job_share`/`job_favorite` N/A) com parâmetros estruturados e zero PII (completed 2026-12-12)
 - [x] **Phase 49: Instrumentação do Chatbot Público e Campanhas UTM** — Eventos do chatbot público sem conteúdo/prompts/PII, exclusão total do chatbot admin e preservação/documentação de atribuição UTM (completed 2026-12-12)
-- [ ] **Phase 50: SEO Técnico, Search Console e Dados Estruturados** — `sitemap.xml`, `robots.txt`, canônicas, Open Graph, avaliação/implementação de `/vagas/[id]` com `Schema.org JobPosting` (sem inventar dados) e retorno 404/410 para expiradas
+- [x] **Phase 50: SEO Técnico, Search Console e Dados Estruturados** — `sitemap.xml`, `robots.txt`, canônicas, Open Graph, avaliação/implementação de `/vagas/[id]` com `Schema.org JobPosting` (sem inventar dados) e retorno 404/410 para expiradas (completed 2026-12-14)
 - [ ] **Phase 51: Performance, Testes e Prevenção de Regressões** — Comparativo Core Web Vitals (LCP/INP/CLS) antes/depois via PageSpeed Insights e suíte Vitest cobrindo consentimento, dedupe, exclusão admin/dev, PII, ad-blocker e chatbots
 - [ ] **Phase 52: Documentação, Looker Studio e Validação Final** — Guia `docs/analytics-setup.md`, template JSON importável do GTM, especificação de dashboard no Looker Studio e checklist final de validação
 
@@ -133,12 +133,12 @@
 **Goal:** Implementar infraestrutura técnica de SEO no Next.js 16 App Router e preparar verificação, sitemap e elegibilidade para Google Search Console e Google for Jobs.
 **Depends on:** Phase 45
 **Requirements:** SEOO-01, SEOO-02
-**Plans:** 3 plans
+**Plans:** 3/3 plans complete
 
 Plans:
-- [ ] 50-01-PLAN.md — Infraestrutura SEO (`robots.ts`, `sitemap.ts`, `siteUrl`, `sitemapJobs`), metadados canônicos/OG/`noindex` e guia Google Search Console (`SEOO-01`)
-- [ ] 50-02-PLAN.md — Parser conservador de salário BRL e construtor `Schema.org JobPosting` via TDD (`SEOO-02`)
-- [ ] 50-03-PLAN.md — Página SSR `/vagas/[id]`, `not-found.tsx`, `JobDetailView`, link no `JobDetailDialog` e testes de contrato (`SEOO-02`)
+- [x] 50-01-PLAN.md — Infraestrutura SEO (`robots.ts`, `sitemap.ts`, `siteUrl`, `sitemapJobs`), metadados canônicos/OG/`noindex` e guia Google Search Console (`SEOO-01`)
+- [x] 50-02-PLAN.md — Parser conservador de salário BRL e construtor `Schema.org JobPosting` via TDD (`SEOO-02`)
+- [x] 50-03-PLAN.md — Página SSR `/vagas/[id]`, `not-found.tsx`, `JobDetailView`, link no `JobDetailDialog` e testes de contrato (`SEOO-02`)
 **Success Criteria** (what must be TRUE):
   1. `sitemap.xml` e `robots.txt` válidos são servidos dinamicamente excluindo `/admin/*`, com URLs canônicas, meta titles/descriptions e Open Graph nas páginas públicas.
   2. Páginas individuais de vagas (`/vagas/[id]`, se aprovadas na auditoria da Fase 45) emitem `Schema.org JobPosting` apenas com dados reais do registro (sem inventar salários/datas/empresas) e retornam 404/410 para vagas expiradas.
@@ -195,6 +195,6 @@ Plans:
 | 47. Privacidade, Consent Mode v2 e Exclusão de Tráfego Interno | v1.8 | 2/2 | Complete    | 2026-12-08 |
 | 48. Instrumentação Comportamental das Vagas e Pesquisas | v1.8 | 3/3 | Complete    | 2026-12-12 |
 | 49. Instrumentação do Chatbot Público e Campanhas UTM | v1.8 | 3/3 | Complete    | 2026-12-12 |
-| 50. SEO Técnico, Search Console e Dados Estruturados | v1.8 | 0/3 | Planned | — |
+| 50. SEO Técnico, Search Console e Dados Estruturados | v1.8 | 3/3 | Complete    | 2026-12-14 |
 | 51. Performance, Testes e Prevenção de Regressões | v1.8 | 0/TBD | Not started | — |
 | 52. Documentação, Looker Studio e Validação Final | v1.8 | 0/TBD | Not started | — |

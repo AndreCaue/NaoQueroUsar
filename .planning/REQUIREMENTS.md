@@ -37,8 +37,8 @@
 
 ### SEO Técnico, Search Console e Dados Estruturados (`SEOO`)
 
-- [ ] **SEOO-01**: `sitemap.xml` e `robots.txt` nativos no Next.js App Router (excluindo `/admin`), URLs canônicas, meta titles/descriptions e Open Graph para páginas públicas.
-- [ ] **SEOO-02**: Avaliação e implementação de páginas individuais de vagas (`/vagas/[id]`) com `Schema.org JobPosting` apenas com dados reais verificados (sem inventar salários/datas/empresas) e retorno 404/410 para vagas expiradas/inexistentes.
+- [x] **SEOO-01**: `sitemap.xml` e `robots.txt` nativos no Next.js App Router (excluindo `/admin`), URLs canônicas, meta titles/descriptions e Open Graph para páginas públicas.
+- [x] **SEOO-02**: Avaliação e implementação de páginas individuais de vagas (`/vagas/[id]`) com `Schema.org JobPosting` apenas com dados reais verificados (sem inventar salários/datas/empresas) e retorno 404/410 para vagas expiradas/inexistentes.
 
 ### Performance, Testes e Prevenção de Regressões (`PERF`)
 
@@ -82,8 +82,8 @@
 | JOBS-03 | Phase 48 | Pending |
 | CHAT-01 | Phase 49 | Pending |
 | CHAT-02 | Phase 49 | Pending |
-| SEOO-01 | Phase 50 | Pending |
-| SEOO-02 | Phase 50 | Pending |
+| SEOO-01 | Phase 50 | Complete |
+| SEOO-02 | Phase 50 | Complete |
 | PERF-01 | Phase 51 | Pending |
 | PERF-02 | Phase 51 | Pending |
 | DOCS-01 | Phase 52 | Pending |
