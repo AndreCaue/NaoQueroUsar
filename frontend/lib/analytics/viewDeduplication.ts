@@ -2,7 +2,7 @@ import type { JobPublic } from "@/lib/api";
 import { cityLabel } from "@/lib/cities";
 import { trackEvent } from "./service";
 
-export type JobViewSourceType = "modal_card" | "deep_link" | "chatbot";
+export type JobViewSourceType = "modal_card" | "deep_link" | "chatbot" | "job_page";
 
 const viewedJobIds = new Set<string>();
 

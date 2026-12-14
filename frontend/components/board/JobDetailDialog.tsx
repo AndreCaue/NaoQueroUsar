@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -172,7 +173,7 @@ export function JobDetailDialog({
         <RevealContact job={job} onClose={close} />
         {/* Secondary action, visually subordinate to the reveal CTA
             (UI-SPEC §B) — never interferes with the reveal flow. */}
-        <div className="mt-3 flex justify-center">
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
           <button
             type="button"
             onClick={() => setReportOpen(true)}
@@ -180,6 +181,12 @@ export function JobDetailDialog({
           >
             Reportar vaga
           </button>
+          <Link
+            href={`/vagas/${job.id}`}
+            className="inline-flex h-11 items-center justify-center rounded-lg border border-line-strong px-4 text-sm font-semibold text-fg-muted transition-colors hover:border-accent hover:text-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft"
+          >
+            Abrir página da vaga
+          </Link>
         </div>
       </footer>
     </dialog>
