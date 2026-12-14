@@ -133,6 +133,12 @@
 **Goal:** Implementar infraestrutura técnica de SEO no Next.js 16 App Router e preparar verificação, sitemap e elegibilidade para Google Search Console e Google for Jobs.
 **Depends on:** Phase 45
 **Requirements:** SEOO-01, SEOO-02
+**Plans:** 3 plans
+
+Plans:
+- [ ] 50-01-PLAN.md — Infraestrutura SEO (`robots.ts`, `sitemap.ts`, `siteUrl`, `sitemapJobs`), metadados canônicos/OG/`noindex` e guia Google Search Console (`SEOO-01`)
+- [ ] 50-02-PLAN.md — Parser conservador de salário BRL e construtor `Schema.org JobPosting` via TDD (`SEOO-02`)
+- [ ] 50-03-PLAN.md — Página SSR `/vagas/[id]`, `not-found.tsx`, `JobDetailView`, link no `JobDetailDialog` e testes de contrato (`SEOO-02`)
 **Success Criteria** (what must be TRUE):
   1. `sitemap.xml` e `robots.txt` válidos são servidos dinamicamente excluindo `/admin/*`, com URLs canônicas, meta titles/descriptions e Open Graph nas páginas públicas.
   2. Páginas individuais de vagas (`/vagas/[id]`, se aprovadas na auditoria da Fase 45) emitem `Schema.org JobPosting` apenas com dados reais do registro (sem inventar salários/datas/empresas) e retornam 404/410 para vagas expiradas.
@@ -189,6 +195,6 @@
 | 47. Privacidade, Consent Mode v2 e Exclusão de Tráfego Interno | v1.8 | 2/2 | Complete    | 2026-12-08 |
 | 48. Instrumentação Comportamental das Vagas e Pesquisas | v1.8 | 3/3 | Complete    | 2026-12-12 |
 | 49. Instrumentação do Chatbot Público e Campanhas UTM | v1.8 | 3/3 | Complete    | 2026-12-12 |
-| 50. SEO Técnico, Search Console e Dados Estruturados | v1.8 | 0/TBD | Not started | — |
+| 50. SEO Técnico, Search Console e Dados Estruturados | v1.8 | 0/3 | Planned | — |
 | 51. Performance, Testes e Prevenção de Regressões | v1.8 | 0/TBD | Not started | — |
 | 52. Documentação, Looker Studio e Validação Final | v1.8 | 0/TBD | Not started | — |
