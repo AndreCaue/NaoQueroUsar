@@ -3,6 +3,7 @@ import Link from "next/link";
 import Logo from "../../assets/logo2.png";
 
 import { getDonationUrl } from "@/lib/publicEnv";
+import { getGoogleSiteVerification, getSiteUrl } from "@/lib/seo/siteUrl";
 import { CookieConsentBanner } from "@/components/privacy/CookieConsentBanner";
 import {
   CookiePreferencesButton,
@@ -12,9 +13,8 @@ import {
 import "./public.css";
 import Image from "next/image";
 
-const SITE_URL =
-  process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "") ||
-  "https://empreganoix.com.br";
+const SITE_URL = getSiteUrl();
+const googleVerification = getGoogleSiteVerification();
 
 export const metadata: Metadata = {
   title: "EmpregaNoix — Vagas sem cadastro",
@@ -24,11 +24,16 @@ export const metadata: Metadata = {
   icons: {
     icon: "/icon.svg",
   },
+  ...(googleVerification
+    ? { verification: { google: googleVerification } }
+    : {}),
   openGraph: {
     title: "EmpregaNoix — Vagas sem cadastro",
     description:
       "Encontre vagas e o contato para se candidatar em segundos. Sem conta, sem login e sem burocracia.",
     url: SITE_URL,
+    locale: "pt_BR",
+    type: "website",
   },
 };
 

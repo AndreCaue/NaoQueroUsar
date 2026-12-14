@@ -3,6 +3,19 @@ import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "Doações — EmpregaNoix",
+  description:
+    "Saiba como apoiar o EmpregaNoix para manter a plataforma gratuita, sem cadastro e sem login.",
+  alternates: {
+    canonical: "/doacoes",
+  },
+  openGraph: {
+    title: "Doações — EmpregaNoix",
+    description:
+      "Saiba como apoiar o EmpregaNoix para manter a plataforma gratuita, sem cadastro e sem login.",
+    url: "/doacoes",
+    locale: "pt_BR",
+    type: "website",
+  },
 };
 
 export default function DoacoesPage() {

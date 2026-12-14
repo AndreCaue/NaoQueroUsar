@@ -6,6 +6,17 @@ export const metadata: Metadata = {
   title: "Política de Privacidade — EmpregaNoix",
   description:
     "Saiba como o EmpregaNoix trata dados das vagas e da integração com Facebook e Instagram e como solicitar acesso, correção ou exclusão.",
+  alternates: {
+    canonical: "/privacidade",
+  },
+  openGraph: {
+    title: "Política de Privacidade — EmpregaNoix",
+    description:
+      "Saiba como o EmpregaNoix trata dados das vagas e da integração com Facebook e Instagram e como solicitar acesso, correção ou exclusão.",
+    url: "/privacidade",
+    locale: "pt_BR",
+    type: "website",
+  },
 };
 
 export default function PrivacidadePage() {

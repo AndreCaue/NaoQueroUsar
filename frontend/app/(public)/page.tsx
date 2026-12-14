@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { AdSlot } from "@/components/board/AdSlot";
@@ -18,6 +19,40 @@ import { fetchBoard, fetchJob } from "@/lib/jobs";
 type BoardSearchParams = Promise<
   Record<string, string | string[] | undefined>
 >;
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: BoardSearchParams;
+}): Promise<Metadata> {
+  const filters = normalizeFilters(await searchParams);
+  const hasQueryOrModal = Boolean(filters.q?.trim() || filters.vaga?.trim());
+
+  return {
+    title: "EmpregaNoix — Vagas sem cadastro",
+    description:
+      "Encontre vagas e o contato para se candidatar em segundos. Sem conta, sem login e sem burocracia.",
+    alternates: {
+      canonical: "/",
+    },
+    openGraph: {
+      title: "EmpregaNoix — Vagas sem cadastro",
+      description:
+        "Encontre vagas e o contato para se candidatar em segundos. Sem conta, sem login e sem burocracia.",
+      url: "/",
+      locale: "pt_BR",
+      type: "website",
+    },
+    ...(hasQueryOrModal
+      ? {
+          robots: {
+            index: false,
+            follow: true,
+          },
+        }
+      : {}),
+  };
+}
 
 const SECONDARY_BUTTON =
   "inline-flex h-11 items-center justify-center rounded-lg border border-line-strong px-4 text-sm font-semibold text-fg transition-colors hover:border-accent hover:text-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft";

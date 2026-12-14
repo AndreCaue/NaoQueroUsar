@@ -61,3 +61,32 @@ Base URL de produção: `https://empreganoix.com.br/`
   `https://empreganoix.com.br/?utm_source=google&utm_medium=cpc&utm_campaign=busca-empregos&utm_term=vagas-sp`
 - **Perfil da Empresa / Orgânico (quando aplicável):**
   `https://empreganoix.com.br/?utm_source=google&utm_medium=organic&utm_campaign=perfil-empresa`
+
+---
+
+## Google Search Console e SEO Técnico
+
+O EmpregaNoix expõe `/robots.txt`, `/sitemap.xml` dinâmico, metadados canônicos e páginas individuais de vaga (`/vagas/[id]`) com dados estruturados `Schema.org JobPosting`.
+
+### 1. Verificação de Propriedade do Domínio
+
+Você pode verificar a propriedade de `https://empreganoix.com.br` no Google Search Console por **Meta Tag HTML** ou por **registro DNS TXT**:
+
+#### Opção A — Meta Tag HTML (`NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`)
+1. No [Google Search Console](https://search.google.com/search-console), adicione a propriedade e escolha o método **Tag HTML**.
+2. Copie apenas o valor do atributo `content` (sem as aspas nem a tag inteira).
+3. Configure `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION=<token>` nas variáveis de ambiente da Vercel (escopo Production).
+4. **Importante:** como variáveis `NEXT_PUBLIC_*` são embutidas no build do Next.js, é obrigatório executar um **rebuild/redeploy** após definir ou alterar o token.
+5. Após o deploy, confirme que `<meta name="google-site-verification" content="...">` aparece no código-fonte HTML de `https://empreganoix.com.br/` e clique em **Verificar** no painel do Search Console.
+
+#### Opção B — Registro DNS TXT (alternativa sem rebuild)
+1. No Google Search Console, escolha verificação de **Domínio** (ou método DNS TXT).
+2. Adicione o registro `TXT` fornecido pelo Google no painel DNS do seu provedor de domínio.
+3. Aguarde a propagação do DNS e clique em **Verificar** (não exige redeploy na Vercel).
+
+### 2. Envio do Sitemap e Validação de Dados Estruturados
+
+1. Após verificar o domínio, acesse **Sitemaps** no menu lateral do Google Search Console e envie:
+   `https://empreganoix.com.br/sitemap.xml`
+2. Confirme em `https://empreganoix.com.br/robots.txt` que `/`, `/vagas/`, `/doacoes`, `/privacidade` e `/termos-de-uso` estão liberados e que `/admin` e `/admin/` estão bloqueados.
+3. Para validar uma vaga publicada em `/vagas/[id]`, use a ferramenta **Inspeção de URL** no Search Console ou o **Teste de Pesquisa Aprimorada (Rich Results Test)** do Google para confirmar a leitura do JSON-LD `JobPosting`.

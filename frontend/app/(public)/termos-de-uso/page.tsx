@@ -5,6 +5,17 @@ export const metadata: Metadata = {
   title: "Termos de Uso — EmpregaNoix",
   description:
     "Entenda as regras de divulgação de vagas no EmpregaNoix, no Facebook e no Instagram e saiba como solicitar a correção ou retirada de uma publicação.",
+  alternates: {
+    canonical: "/termos-de-uso",
+  },
+  openGraph: {
+    title: "Termos de Uso — EmpregaNoix",
+    description:
+      "Entenda as regras de divulgação de vagas no EmpregaNoix, no Facebook e no Instagram e saiba como solicitar a correção ou retirada de uma publicação.",
+    url: "/termos-de-uso",
+    locale: "pt_BR",
+    type: "website",
+  },
 };
 
 export default function TermosDeUsoPage() {

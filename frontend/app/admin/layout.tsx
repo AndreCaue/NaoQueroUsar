@@ -7,6 +7,10 @@ import { ToastProvider } from "@/components/admin/ToastProvider";
 export const metadata: Metadata = {
   title: "EmpregaNoix - Painel admin",
   description: "Painel de administração - curadoria de vagas",
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export const viewport: Viewport = {
